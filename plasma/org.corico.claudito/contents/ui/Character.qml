@@ -18,6 +18,14 @@ Item {
   // The hat only shows when there is no work hat; the outfit, always.
   property string seasonHat: ""
   property string seasonOutfit: ""
+  // Body colours {front, side, top, bottom}; null is the usual coral.
+  property var colors: null
+  // How much of the plan's limit is used (0-100), shown as a little battery
+  // over the head; -1 hides it. From 80 on Claudito sweats while it works.
+  property real limitPercent: -1
+  // Dropped from a height (arms up) or sitting on an edge (legs hanging).
+  property bool falling: false
+  property bool sitting: false
   readonly property string wornHat: hat || seasonHat
 
   function hatFor(m) { return Hats.hatFor(m) }
@@ -36,6 +44,10 @@ Item {
   onWornHatChanged: if (wornHat !== shownHat) hatSwap.restart()
   onSeasonOutfitChanged: canvas.requestPaint()
   onModeChanged: canvas.requestPaint()
+  onColorsChanged: canvas.requestPaint()
+  onLimitPercentChanged: canvas.requestPaint()
+  onFallingChanged: canvas.requestPaint()
+  onSittingChanged: canvas.requestPaint()
   onBlinkingChanged: if (mode === "idle") canvas.requestPaint()
 
   SequentialAnimation {
@@ -101,9 +113,11 @@ Item {
       function tri(t) { return Math.abs((t % 2) - 1) }   // 1..0..1 triangle wave
 
       // --- Motion ---
-      var busy = ["build", "terminal", "search", "explore", "lead", "plan", "create", "work"].indexOf(mode) >= 0
+      var busy = ["build", "terminal", "search", "explore", "lead", "plan", "create", "work", "compact"].indexOf(mode) >= 0
       var hop = 0
-      if (mode === "done") hop = Math.round(Math.abs(Math.sin(f * 0.45)) * 7)
+      var squash = mode === "compact" ? tri(f / 12) : 0   // 0..1: how hard it presses the box
+      if (root.falling || root.sitting || mode === "compact") hop = 0
+      else if (mode === "done") hop = Math.round(Math.abs(Math.sin(f * 0.45)) * 7)
       else if (mode === "build") hop = [0, 1, 2, 1][f % 4]
       else if (busy || mode === "wake") hop = (f >> 1) % 2
       var shiftX = mode === "explore" ? [0, 1, 0, -1][(f >> 1) % 4] : 0
@@ -121,11 +135,14 @@ Item {
       for (var i = 0; i < 4; i++) {
         var lift = mode === "explore" ? ((i + (f >> 1)) % 2) : 0
         var lh = mode === "done" && hop > 2 ? 2 : 3
-        px(legs[i], legY - lift, 2, lh, "#C2582F")
+        if (root.sitting) { lift = 0; lh = 3 + ((i + (f >> 2)) % 2) }   // swinging
+        if (root.falling) { lift = 0; lh = 2 + (i % 2) }
+        px(legs[i], legY - lift, 2, lh, root.colors ? root.colors.side : "#C2582F")
       }
 
       // --- Body: front face, shaded left side, top highlight, stepped corners ---
-      var front = "#EE7E55", side = "#C2582F", top = "#F7A07B", bottom = "#D96A41"
+      var skin = root.colors || {}
+      var front = skin.front || "#EE7E55", side = skin.side || "#C2582F", top = skin.top || "#F7A07B", bottom = skin.bottom || "#D96A41"
       px(bx, by + 3, 2, 19, side)
       px(bx + 1, by + 2, 1, 1, side)
       px(bx + 2, by + 2, 24, 19, front)      // middle
@@ -148,7 +165,7 @@ Item {
       }
 
       // --- Arms ---
-      var armC = "#D96A41"
+      var armC = bottom
       var leftArm = { x: bx - 2, y: by + 12 }
       var rightArm = { x: bx + 26, y: by + 12 }
       if (mode === "idle" || mode === "thinking") leftArm = { x: bx - 2, y: by + 11 }
@@ -158,6 +175,10 @@ Item {
       if (mode === "done") { leftArm = { x: bx - 2, y: by + 2 }; rightArm = { x: bx + 26, y: by + 2 } }
       if (mode === "sleep") { leftArm = { x: bx - 1, y: by + 15 }; rightArm = { x: bx + 25, y: by + 15 } }
       if (mode === "terminal" || mode === "work") rightArm = { x: bx + 22, y: by + 17 + (f % 2) }
+      // Pressing down on the box of papers at its right.
+      var boxH = Math.round(14 - squash * 6), boxTop = 44 - boxH
+      if (mode === "compact") rightArm = { x: bx + 27, y: boxTop - 2 }
+      if (root.falling) { leftArm = { x: bx - 2, y: by + 1 }; rightArm = { x: bx + 26, y: by + 1 } }
       px(leftArm.x, leftArm.y, 3, 3, armC)
       px(rightArm.x, rightArm.y, 3, 3, armC)
       if (outfit && outfit.sleeve) {   // all but the hand
@@ -177,7 +198,7 @@ Item {
         var x = eyes[e]
         if (mode === "sleep" || root.blinking) {
           px(x, ey + 1, 5, 1, ink)
-        } else if (mode === "oops") {
+        } else if (mode === "oops" || (mode === "compact" && squash > 0.55)) {
           if (e === 0) { px(x, ey, 1, 1, ink); px(x + 1, ey + 1, 2, 1, ink); px(x, ey + 2, 1, 1, ink) }
           else { px(x + 3, ey, 1, 1, ink); px(x + 1, ey + 1, 2, 1, ink); px(x + 3, ey + 2, 1, 1, ink) }
         } else if (busy) {
@@ -195,7 +216,8 @@ Item {
         px(bx + 21, by + 12, 3, 1, "#F28B82")
       }
       if (mode === "done" || mode === "wake") { px(bx + 13, by + 12, 2, 1, ink); px(bx + 12, by + 11, 1, 1, ink); px(bx + 15, by + 11, 1, 1, ink) }
-      if (mode === "oops") { px(bx + 12, by + 13, 1, 1, ink); px(bx + 13, by + 12, 2, 1, ink); px(bx + 15, by + 13, 1, 1, ink) }
+      if (mode === "oops" || (mode === "compact" && squash > 0.55)) { px(bx + 12, by + 13, 1, 1, ink); px(bx + 13, by + 12, 2, 1, ink); px(bx + 15, by + 13, 1, 1, ink) }
+      if (root.falling) { px(bx + 13, by + 12, 2, 2, ink) }   // "o"
 
       // --- Hat ---
       var hatName = root.shownHat
@@ -249,7 +271,24 @@ Item {
           if ((f >> 2) % 4 > dd) px(bx + 28 + dd * 3, by - 6, 2, 2, "#ADB5BD")
       }
       if (mode === "waiting") sprite(Sp.BANG, bx + 27, by - 12 + ((f >> 2) % 2))
-      if (mode === "oops") sprite(Sp.DROP, bx + 25, by + 1 + (f % 10) / 2)
+      if (mode === "oops" || (busy && root.limitPercent >= 80)) sprite(Sp.DROP, bx + 25, by + 1 + (f % 10) / 2)
+      if (mode === "compact") {
+        // A cardboard box with papers sticking out, squashed flatter and flatter.
+        var X = bx + 30
+        px(X + 2, boxTop - 2, 7, 2, "#F8F9FA"); px(X + 11, boxTop - 1, 8, 1, "#DEE2E6")
+        px(X, boxTop, 22, boxH, "#C9A06A"); px(X, boxTop, 22, 2, "#B08850"); px(X, boxTop, 2, boxH, "#A67C45")
+        px(X + 9, boxTop, 4, boxH, "#E2C08A")
+        if (squash > 0.6) { px(X - 2, boxTop + 3, 1, 1, "#ADB5BD"); px(X + 24, boxTop + 2, 1, 1, "#ADB5BD") }
+      }
+      if (root.limitPercent >= 0) {
+        // Battery: eight cells, green, then amber from 50 %, red from 80 %.
+        var lp = Math.min(100, root.limitPercent)
+        var cell = lp >= 80 ? "#FA5252" : lp >= 50 ? "#FAB005" : "#40C057"
+        var full = lp >= 100 && (f >> 2) % 2 ? "#FF8787" : cell
+        px(17, 0, 26, 6, "#1A1A1A"); px(43, 2, 2, 2, "#1A1A1A"); px(18, 1, 24, 4, "#343A40")
+        var cells = Math.round(lp / 12.5)
+        for (var bc = 0; bc < cells; bc++) px(18 + bc * 3, 1, 2, 4, full)
+      }
       if (mode === "sleep") {
         for (var z = 0; z < 3; z++) {
           var zt = (f + z * 10) % 30

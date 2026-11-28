@@ -5,6 +5,7 @@ Reads the hook event JSON on stdin and records what Claude is doing in
 $XDG_RUNTIME_DIR/claudito/state.json, which the Plasma widget polls.
 It never prints anything and always exits 0, so it can't disturb Claude Code.
 """
+import difflib
 import fcntl
 import json
 import os
@@ -35,6 +36,12 @@ NEEDS_YOU = {"permission_prompt", "worker_permission_prompt", "elicitation_dialo
              "elicitation_url_dialog", "agent_needs_input"}
 ANSWERED = {"elicitation_complete", "elicitation_response"}
 TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PostToolUseFailure"}
+# Subagents nobody heard from in this long are gone (their stop got lost).
+AGENT_SECONDS = 900
+AGENTS_MAX = 12
+FILES_MAX = 50
+DIFF_CHARS = 200_000   # bigger edits are counted line by line, without diffing
+
 # A permission request and its PreToolUse run at the same time, as separate
 # processes: within this many seconds either one may land first.
 RACE_SECONDS = 1.5
@@ -155,7 +162,11 @@ def event_to_state(ev):
     tool = str(ev.get("tool_name") or "")
     args = ev.get("tool_input")
     if name == "SessionStart":
+        if ev.get("source") == "compact":   # main() decides: back to work or at rest
+            return "thinking", "", ""
         return "wake", "", ""
+    if name == "PreCompact":
+        return "compact", "", str(ev.get("trigger") or "")
     if name == "UserPromptSubmit":
         return "thinking", "", ""
     if name == "PreToolUse":
@@ -175,6 +186,87 @@ def event_to_state(ev):
     return None
 
 
+def lines_changed(tool, args):
+    """(added, removed) lines of an edit that went through."""
+    if not isinstance(args, dict):
+        return 0, 0
+    if tool == "Write":
+        return len(str(args.get("content") or "").splitlines()), 0
+    if tool == "NotebookEdit":
+        return len(str(args.get("new_source") or "").splitlines()), 0
+    edits = args.get("edits") if tool == "MultiEdit" else [args]
+    added = removed = 0
+    for e in edits if isinstance(edits, list) else []:
+        if not isinstance(e, dict):
+            continue
+        a = str(e.get("old_string") or "")
+        b = str(e.get("new_string") or "")
+        if len(a) + len(b) > DIFF_CHARS:
+            added += len(b.splitlines())
+            removed += len(a.splitlines())
+            continue
+        ops = difflib.SequenceMatcher(None, a.splitlines(), b.splitlines(), autojunk=False).get_opcodes()
+        for op, i1, i2, j1, j2 in ops:
+            if op != "equal":
+                removed += i2 - i1
+                added += j2 - j1
+    return added, removed
+
+
+def update_stats(old, ev):
+    """What this turn has done so far, for the summary at the end."""
+    name = ev.get("hook_event_name")
+    if name == "UserPromptSubmit":
+        return {}
+    stats = dict(old.get("stats") or {})
+    tool = str(ev.get("tool_name") or "")
+    args = ev.get("tool_input")
+    if name == "PostToolUse" and tool in BUILD:
+        added, removed = lines_changed(tool, args)
+        stats["add"] = stats.get("add", 0) + added
+        stats["del"] = stats.get("del", 0) + removed
+        path = isinstance(args, dict) and (args.get("file_path") or args.get("notebook_path"))
+        files = list(stats.get("files") or [])
+        if path and path not in files and len(files) < FILES_MAX:
+            files.append(str(path))
+        stats["files"] = files
+    elif name == "PostToolUse" and tool in ("Bash", "PowerShell"):
+        stats["cmds"] = stats.get("cmds", 0) + 1
+    elif name == "PostToolUseFailure":
+        stats["errs"] = stats.get("errs", 0) + 1
+    return stats
+
+
+def update_agents(old, ev, now):
+    """{agent id: {"mode", "detail", "type", "ts"}} of the subagents at work."""
+    name = ev.get("hook_event_name")
+    agents = {k: v for k, v in (old.get("agents") or {}).items()
+              if isinstance(v, dict) and now - v.get("ts", 0) < AGENT_SECONDS}
+    if name == "SessionEnd":
+        return {}
+    aid = str(ev.get("agent_id") or "")
+    if not aid:
+        return agents
+    if name == "SubagentStop":
+        agents.pop(aid, None)
+        return agents
+    a = dict(agents.get(aid) or {"mode": "thinking", "detail": "", "type": ""})
+    if name == "SubagentStart":
+        a["type"] = short(ev.get("agent_type"), 32)
+    elif name == "PreToolUse":
+        tool = str(ev.get("tool_name") or "")
+        a["mode"] = mode_for_tool(tool)
+        a["detail"] = detail_for_tool(tool, ev.get("tool_input"))
+    elif name in ("PostToolUse", "PostToolUseFailure"):
+        a["mode"] = "thinking" if name == "PostToolUse" else "oops"
+    else:
+        return agents
+    a["ts"] = now
+    if aid in agents or len(agents) < AGENTS_MAX:
+        agents[aid] = a
+    return agents
+
+
 def main():
     try:
         ev = json.load(sys.stdin)
@@ -182,10 +274,10 @@ def main():
         log_error()
         return
     now = time.time()
+    name = ev.get("hook_event_name")
     result = event_to_state(ev)
-    if result is None:
+    if result is None and name not in ("SubagentStart", "SubagentStop"):
         return
-    mode, tool, detail = result
     session = str(ev.get("session_id") or "default")
 
     os.makedirs(DIR, mode=0o700, exist_ok=True)
@@ -203,9 +295,21 @@ def main():
         # Hooks run async, so an older event may land after a newer one.
         if old.get("ts", 0) > now:
             return
-        if keeps_waiting(old, ev, now):
+        extras = {"stats": update_stats(old, ev), "agents": update_agents(old, ev, now)}
+        if result is None or keeps_waiting(old, ev, now):
+            # Nothing new about the session itself, but maybe about its turn or subagents.
+            if old and any(extras[k] != (old.get(k) or {}) for k in extras):
+                sessions[session] = {**old, **extras}
+                write(state)
             return
-        name = ev.get("hook_event_name")
+        mode, tool, detail = result
+        if ev.get("agent_id") and name in TOOL_EVENTS and mode in ("thinking", "work", "search", "build",
+                                                                     "terminal", "explore", "plan", "create"):
+            # A subagent at work: it shows on its own, Claudito goes on leading.
+            led = old.get("mode") == "lead"
+            mode, tool, detail = "lead", (old.get("tool") if led else "") or "Agent", old.get("detail", "") if led else ""
+        if name == "SessionStart" and ev.get("source") == "compact" and old.get("detail") == "manual":
+            mode = "idle"   # /compact: nothing else to do
         new = {
             "mode": mode,
             "tool": tool,
@@ -218,6 +322,9 @@ def main():
         turn = now if name == "UserPromptSubmit" else old.get("turn")
         if turn:
             new["turn"] = turn
+        for k, v in extras.items():
+            if v:
+                new[k] = v
         if mode == "waiting":
             if name == "Notification" and old.get("mode") == "waiting":
                 # The reminder of a request we already know about.
@@ -232,11 +339,15 @@ def main():
         for sid in [s for s, v in sessions.items() if now - v.get("ts", 0) > KEEP_SECONDS]:
             del sessions[sid]
         state["latest"] = session
-        state["updated"] = now
-        tmp = STATE + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(state, f)
-        os.replace(tmp, STATE)
+        write(state)
+
+
+def write(state):
+    state["updated"] = time.time()
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE)
 
 
 if __name__ == "__main__":

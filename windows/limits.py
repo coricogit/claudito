@@ -43,3 +43,11 @@ def fit(lines, limit=TOOLTIP_MAX):
     if len(first) > room:
         first = first[:max(0, room - 1)] + "…"
     return (first + rest)[:limit]
+
+
+def closest(limit_rows):
+    """{"pct", "resetsAt"} of the limit closest to running out, or {}."""
+    if not limit_rows:
+        return {}
+    _, pct, at = max(limit_rows, key=lambda r: (r[1], r[2] or 0))
+    return {"pct": pct, "resetsAt": at}

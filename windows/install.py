@@ -31,7 +31,8 @@ STATUS = os.path.join(HERE, "claudito_statusline.py")
 REQUIREMENTS = os.path.join(HERE, "requirements.txt")
 
 EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
-          "PermissionRequest", "Notification", "Stop", "SessionEnd"]
+          "PermissionRequest", "Notification", "Stop", "SessionEnd",
+          "SubagentStart", "SubagentStop", "PreCompact"]
 OURS_HOOK = ("claudito-hook", "claudito_hook")
 OURS_STATUS = ("claudito-statusline", "claudito_statusline")
 

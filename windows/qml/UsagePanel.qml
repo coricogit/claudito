@@ -31,7 +31,7 @@ Window {
 
   readonly property color fg: pal.windowText
   readonly property color bg: pal.window
-  readonly property color accent: "#EE7E55"
+  readonly property color accent: backend.skinColors.front || "#EE7E55"
   readonly property color good: "#2F9E44"
   readonly property color warn: "#E67700"
   readonly property color bad: "#E03131"
@@ -113,6 +113,16 @@ Window {
     return S.t("resetsIn").arg(fmtDuration(left)) + " (" + when + ")"
   }
 
+  readonly property var act: usage && usage.activity ? usage.activity : null
+
+  // " · 37/100" on an achievement not reached yet.
+  function progress(a) {
+    if (a.id === "nightOwl") return ""
+    if (a.id === "marathon") return " · " + fmtDuration(a.value)
+    if (a.id === "million") return " · " + fmtTokens(a.value)
+    return " · " + Math.floor(a.value) + "/" + a.goal
+  }
+
   function levelColor(v) { return v >= 80 ? bad : v >= 50 ? warn : good }
 
   function maskEmail(e) {
@@ -146,6 +156,7 @@ Window {
           Layout.preferredHeight: gh * 3
           mood: root.mood
           clothes: JSON.parse(backend.miniClothes)
+          colors: backend.skinColors
           headRoom: backend.seasonHat ? 3 : 0
         }
 
@@ -334,6 +345,104 @@ Window {
             Layout.topMargin: 4
           }
           ShareList { rows: root.usage && root.usage.models ? root.usage.models : [] }
+
+          // ---------- Activity: calendar, streak, achievements ----------
+          Section { title: S.t("activity"); visible: !!root.act }
+
+          RowLayout {
+            visible: !!root.act
+            Layout.fillWidth: true
+            Layout.leftMargin: root.pad
+            Layout.rightMargin: root.pad
+            Txt {
+              text: root.act && root.act.streak > 0 ? S.t("streak").arg(root.act.streak) : S.t("streakNone")
+              font.bold: root.act && root.act.streak > 0
+              Layout.fillWidth: true
+              elide: Text.ElideRight
+            }
+            Txt {
+              visible: !!root.act && root.act.best > 0
+              text: root.act ? S.t("bestStreak").arg(root.act.best) : ""
+              font.pixelSize: root.small
+              opacity: 0.65
+            }
+          }
+
+          Item {
+            id: calendar
+            visible: !!root.act
+            readonly property var days: root.act ? root.act.calendar || [] : []
+            // Rows are weekdays, Monday on top; the first column may start mid-week.
+            readonly property int offset: days.length ? (new Date(days[0].day + "T12:00:00").getDay() + 6) % 7 : 0
+            readonly property int columns: Math.ceil((offset + days.length) / 7)
+            readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return d.out })))
+            readonly property int gap: 3
+            readonly property int cell: Math.max(6, Math.floor((width - gap * (columns - 1)) / Math.max(1, columns)))
+            Layout.fillWidth: true
+            Layout.leftMargin: root.pad
+            Layout.rightMargin: root.pad
+            Layout.preferredHeight: 7 * cell + 6 * gap
+
+            function level(out) {
+              if (!out) return 0
+              return Math.min(4, 1 + Math.floor(3 * Math.sqrt(out / maxOut)))
+            }
+
+            Repeater {
+              model: calendar.days
+              Rectangle {
+                required property var modelData
+                required property int index
+                readonly property int pos: index + calendar.offset
+                readonly property int lvl: calendar.level(modelData.out)
+                x: Math.floor(pos / 7) * (calendar.cell + calendar.gap)
+                y: pos % 7 * (calendar.cell + calendar.gap)
+                width: calendar.cell
+                height: calendar.cell
+                radius: 2
+                color: lvl === 0 ? Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.1) : Qt.alpha(root.accent, [0, 0.3, 0.55, 0.8, 1][lvl])
+                border.width: index === calendar.days.length - 1 ? 1 : 0
+                border.color: root.fg
+                MouseArea { id: dayMouse; anchors.fill: parent; hoverEnabled: true }
+                ToolTip.visible: dayMouse.containsMouse
+                ToolTip.text: S.t("dayTip").arg(new Date(modelData.day + "T12:00:00").toLocaleDateString(Qt.locale(), "ddd d MMM"))
+                  .arg(root.fmtTokens(modelData.out))
+              }
+            }
+          }
+
+          Flow {
+            visible: !!root.act
+            Layout.fillWidth: true
+            Layout.leftMargin: root.pad
+            Layout.rightMargin: root.pad
+            spacing: 6
+            Repeater {
+              model: root.act ? root.act.achievements || [] : []
+              Rectangle {
+                id: badge
+                required property var modelData
+                readonly property bool got: modelData.got
+                width: badgeText.implicitWidth + 14
+                height: badgeText.implicitHeight + 8
+                radius: 4
+                color: got ? Qt.alpha(root.accent, 0.22) : "transparent"
+                border.width: got ? 0 : 1
+                border.color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.25)
+                Txt {
+                  id: badgeText
+                  anchors.centerIn: parent
+                  text: S.t("ach_" + badge.modelData.id) + (badge.got ? "" : root.progress(badge.modelData))
+                  font.pixelSize: root.small
+                  font.bold: badge.got
+                  opacity: badge.got ? 1 : 0.6
+                }
+                MouseArea { id: badgeMouse; anchors.fill: parent; hoverEnabled: true }
+                ToolTip.visible: badgeMouse.containsMouse && badge.modelData.id === "nightOwl"
+                ToolTip.text: S.t("ach_nightOwlTip")
+              }
+            }
+          }
 
           Button {
             Layout.alignment: Qt.AlignHCenter

@@ -19,12 +19,17 @@ sys.path.insert(0, HERE)
 
 import activity  # noqa: E402
 import compat  # noqa: E402
+import focus  # noqa: E402
 import fullscreen  # noqa: E402
+import gravity  # noqa: E402
+import skins  # noqa: E402
 
 compat.setup_env()
 
 from PySide6.QtCore import (QDateTime, QLocale, QLockFile, QObject, QPoint, QSettings,  # noqa: E402
                             Qt, QTimer, QUrl, Property, Signal, Slot)
+import chimes  # noqa: E402
+import hotkey  # noqa: E402
 from PySide6.QtGui import QAction, QActionGroup, QColor, QCursor, QGuiApplication, QIcon, QPainter, QPixmap  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuick import QQuickWindow, QSGRendererInterface  # noqa: E402
@@ -61,6 +66,17 @@ TEXT = {
         "autostart": "Start with Windows",
         "update": "Update automatically",
         "toastUpdated": "Claudito has been updated", "toastUpdatedText": "You now have version {version}.",
+        "caption": "Caption",
+        "bubble": "Speech bubble", "classic": "Classic caption",
+        "captionAuto": "Only when something happens",
+        "skin": "Colour",
+        "coral": "Coral", "kanagawa": "Kanagawa", "mint": "Mint", "midnight": "Midnight",
+        "accent": "Windows accent colour",
+        "gravity": "Gravity (sits on windows)",
+        "sounds": "Sounds",
+        "hotkey": "Shortcut Win+Alt+C",
+        "hotkeyTaken": "Another app is using Win+Alt+C.",
+        "respectQuiet": "Keep quiet with Do not disturb",
         "quit": "Quit",
         "tipToday": "Today: {out} tokens written",
         "tipLimits": "Plan: {limits}",
@@ -85,6 +101,17 @@ TEXT = {
         "autostart": "Iniciar con Windows",
         "update": "Actualizar automáticamente",
         "toastUpdated": "Claudito se ha actualizado", "toastUpdatedText": "Ya tienes la versión {version}.",
+        "caption": "Rótulo",
+        "bubble": "Bocadillo", "classic": "Rótulo clásico",
+        "captionAuto": "Solo cuando algo cambia",
+        "skin": "Color",
+        "coral": "Coral", "kanagawa": "Kanagawa", "mint": "Menta", "midnight": "Medianoche",
+        "accent": "Color de acento de Windows",
+        "gravity": "Gravedad (se sienta en las ventanas)",
+        "sounds": "Sonidos",
+        "hotkey": "Atajo Win+Alt+C",
+        "hotkeyTaken": "Otra aplicación está usando Win+Alt+C.",
+        "respectQuiet": "Callarse con «No molestar»",
         "quit": "Salir",
         "tipToday": "Hoy: {out} tokens escritos",
         "tipLimits": "Plan: {limits}",
@@ -137,6 +164,12 @@ class Backend(QObject):
     settingsChanged = Signal()
     activityChanged = Signal()
     clothesChanged = Signal()
+    crowdChanged = Signal()
+    limitChanged = Signal()
+    skinChanged = Signal()
+    chime = Signal(str)            # "waiting" or "done"
+    focusRequested = Signal(str)   # a session id
+    dragStarted = Signal()
     _usageReady = Signal(str)
 
     def __init__(self, settings):
@@ -145,6 +178,11 @@ class Backend(QObject):
         self._view = json.dumps(activity.ASLEEP)
         self._tracker = activity.Tracker()
         self._notifier = activity.Notifier(time.time())
+        self._chimes = activity.Chimes(time.time())
+        self._views = {}
+        self._crowd = json.dumps({"others": [], "more": 0})
+        self._limit = "{}"
+        self._skin = skins.colors("coral")
         self._usage = ""
         self._usage_data = {}
         self._activity = ""
@@ -154,6 +192,7 @@ class Backend(QObject):
         self._poll_failed = False
 
         self._usageReady.connect(self._set_usage)
+        self.refresh_skin()
 
         self._state_timer = QTimer(self, interval=500, timeout=self._poll_state)
         self._state_timer.start()
@@ -190,6 +229,16 @@ class Backend(QObject):
         if text != self._view:
             self._view = text
             self.viewChanged.emit()
+        if views is not None:
+            self._views = views
+            others, more = activity.crowd(views, view)
+            crowd = json.dumps({"others": others, "more": more})
+            if crowd != self._crowd:
+                self._crowd = crowd
+                self.crowdChanged.emit()
+            for kind in self._chimes.update(views, now):
+                self.chime.emit(kind)
+        self._refresh_limit()
         for kind, v, seconds in told:
             self.notify.emit(kind, v, seconds)
 
@@ -197,6 +246,25 @@ class Backend(QObject):
         return self._view
 
     viewText = Property(str, _get_view, notify=viewChanged)
+    crowdText = Property(str, lambda self: self._crowd, notify=crowdChanged)
+
+    def session_pid(self, sid):
+        return (self._views.get(sid) or {}).get("pid") or 0
+
+    @Slot(str)
+    def focusSession(self, sid):
+        if sid:
+            self.focusRequested.emit(sid)
+
+    # ----- the plan limit closest to running out, for the battery over the head -----
+    def _refresh_limit(self):
+        rows = limits.rows(self._usage_data)
+        text = json.dumps(limits.closest(rows))
+        if text != self._limit:
+            self._limit = text
+            self.limitChanged.emit()
+
+    limitText = Property(str, lambda self: self._limit, notify=limitChanged)
 
     # ----- usage (claudito-usage, run in a thread) -----
     @Slot()
@@ -274,13 +342,29 @@ class Backend(QObject):
         return self.settings.value("onTop", True, type=bool)
 
     onTop = Property(bool, _get_on_top, notify=settingsChanged)
+    captionStyle = Property(str, lambda self: self.settings.value("caption", "bubble"), notify=settingsChanged)
+    captionAuto = Property(bool, lambda self: self.settings.value("captionAuto", False, type=bool), notify=settingsChanged)
+
+    # ----- body colour -----
+    def refresh_skin(self):
+        name = self.settings.value("skin", "coral")
+        colors = skins.colors(name, skins.windows_accent() if name == "accent" else None)
+        if colors != self._skin:
+            self._skin = colors
+            self.skinChanged.emit()
+            self.clothesChanged.emit()   # the tray icon and the panel's face too
+
+    skinColors = Property("QVariantMap", lambda self: self._skin, notify=skinChanged)
+    skin = property(lambda self: self._skin)
 
     # ----- seasonal clothes -----
     def auto_season(self):
         return seasons.current(QLocale.territoryToCode(QLocale.system().territory()))
 
     def _refresh_season(self):
-        """Dresses Claudito again if the season, or what you chose, changed."""
+        """Dresses Claudito again if the season, or what you chose, changed.
+        Every minute: the Windows accent colour may have changed too."""
+        self.refresh_skin()
         chosen = self.settings.value("season", "auto")
         name = chosen if chosen in seasons.SEASONS else "" if chosen == "none" else self.auto_season()
         clothes = (name if self.settings.value("wearHat", True, type=bool) else "",
@@ -322,8 +406,8 @@ def clothes_pixels(hat, outfit):
     return out
 
 
-def tray_pixmap(mood, waiting=False, size=32, hat="", outfit=""):
-    """`hat` and `outfit` are seasons, or "" for none."""
+def tray_pixmap(mood, waiting=False, size=32, hat="", outfit="", skin=None):
+    """`hat` and `outfit` are seasons, or "" for none; `skin` the body colours."""
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
     qp = QPainter(pm)
@@ -335,7 +419,8 @@ def tray_pixmap(mood, waiting=False, size=32, hat="", outfit=""):
     def px(x, y, w, h, c):
         qp.fillRect(ox + x * p, oy + y * p, w * p, h * p, QColor(c))
 
-    front, side, top, ink = "#EE7E55", "#C2582F", "#F7A07B", "#1A1A1A"
+    skin = skin or skins.SKINS["coral"]
+    front, side, top, ink = skin["front"], skin["side"], skin["top"], "#1A1A1A"
     px(1, 2, 1, 9, side)
     px(2, 1, 13, 10, front)
     px(3, 0, 11, 1, top)
@@ -463,6 +548,162 @@ class Updates(QObject):
 
 
 # ---------------------------------------------------------------------------
+# Gravity: Claudito falls when you let go of it (windows/gravity.py)
+# ---------------------------------------------------------------------------
+
+class Gravity(QObject):
+    """Drops the buddy onto the window below it, or onto the taskbar, and
+    keeps it on that window while you move it around."""
+
+    G = 2600            # logical pixels per second squared
+    BOUNCE = 0.3
+    MIN_BOUNCE = 260    # slower than this it just lands
+    FRAME_MS = 16
+    FOLLOW_MS = 200
+
+    def __init__(self, parent, buddy, settings):
+        super().__init__(parent)
+        self.buddy = buddy
+        self.settings = settings
+        self.api = gravity.api()
+        self.seat = None          # (hwnd, its rect) of the window it sits on
+        self.dragging = False
+        self._y = 0.0
+        self._vy = 0.0
+        self._target = 0.0
+        self._fall_timer = QTimer(self, interval=self.FRAME_MS, timeout=self._step)
+        self._follow_timer = QTimer(self, interval=self.FOLLOW_MS, timeout=self._follow)
+        self._drag_timer = QTimer(self, interval=50, timeout=self._watch_drag)
+        if self.enabled():
+            QTimer.singleShot(800, self.drop)
+
+    def enabled(self):
+        return bool(self.api) and self.settings.value("gravity", False, type=bool)
+
+    def set_enabled(self, on):
+        self.settings.setValue("gravity", on)
+        if on:
+            self.drop()
+        else:
+            self._stop()
+
+    def _stop(self):
+        self._fall_timer.stop()
+        self._follow_timer.stop()
+        self.seat = None
+        self.buddy.setProperty("falling", False)
+        self.buddy.setProperty("sitting", False)
+
+    def drag_started(self):
+        if not self.enabled():
+            return
+        self._stop()
+        self.dragging = True
+        self._drag_timer.start()
+
+    def _watch_drag(self):
+        if self.api.mouse_down():
+            return
+        self._drag_timer.stop()
+        self.dragging = False
+        self.drop()
+
+    # ----- geometry, in physical pixels -----
+    def _probe(self):
+        """(x of the main Claudito, its body's bottom, its feet, the work area,
+        the scale) or None."""
+        if not self.buddy.isVisible():
+            return None
+        hwnd = int(self.buddy.winId())
+        own = self.api.own_rect(hwnd)
+        area = self.api.work_area(hwnd)
+        if not area:
+            return None
+        d = self.buddy.screen().devicePixelRatio()
+        x = own[0] + self.buddy.property("mainCenterX") * d
+        seat = own[1] + self.buddy.property("seatY") * d
+        feet = own[1] + self.buddy.property("feetY") * d
+        return x, seat, feet, area, d
+
+    def drop(self):
+        """Falls from where it is now."""
+        if not self.enabled() or self.dragging:
+            return
+        probe = self._probe()
+        if not probe:
+            return
+        x, seat, feet, area, d = probe
+        edge, hwnd = gravity.landing(self.api.windows(), x, seat, area[3])
+        if hwnd and edge > area[1]:
+            delta = (edge - seat) / d
+            self.seat = (hwnd, None)
+        else:
+            delta = (area[3] - feet) / d
+            self.seat = None
+        self.buddy.setProperty("sitting", False)
+        self._y = float(self.buddy.y())
+        self._target = self._y + delta
+        self._vy = 0.0
+        if delta <= 1:   # already there, or below the floor: straight there
+            self._land()
+            return
+        self.buddy.setProperty("falling", True)
+        self._fall_timer.start()
+
+    def _move_to(self, x, y):
+        self.buddy.setPosition(int(round(x)), int(round(y)))
+
+    def _step(self):
+        dt = self.FRAME_MS / 1000
+        self._vy += self.G * dt
+        self._y += self._vy * dt
+        if self._y >= self._target:
+            self._y = self._target
+            if self._vy > self.MIN_BOUNCE:
+                self._vy = -self._vy * self.BOUNCE
+                self.buddy.setProperty("falling", False)
+            else:
+                self._land()
+                return
+        self._move_to(self.buddy.x(), self._y)
+
+    def _land(self):
+        self._fall_timer.stop()
+        self._move_to(self.buddy.x(), self._target)
+        self.buddy.setProperty("falling", False)
+        if self.seat:
+            probe = self._probe()
+            rect = probe and gravity.still_there(self.api.windows(), self.seat[0], probe[0], probe[1])
+            self.seat = (self.seat[0], rect) if rect else None
+        self.buddy.setProperty("sitting", bool(self.seat))
+        self._follow_timer.start()
+
+    def _follow(self):
+        """On a window: go with it, or fall when it goes away. On the taskbar:
+        fall again if the taskbar moved or the screen changed."""
+        if self.dragging or self._fall_timer.isActive():
+            return
+        probe = self._probe()
+        if not probe:
+            return
+        x, seat, feet, area, d = probe
+        if not self.seat:
+            if abs(area[3] - feet) > 2 * d:
+                self.drop()
+            return
+        hwnd, old = self.seat
+        rect = gravity.still_there(self.api.windows(), hwnd, x, seat)
+        if not rect or rect[1] <= area[1]:   # closed, minimized, covered or maximized
+            self.seat = None
+            self.drop()
+            return
+        if old and rect != old:
+            dx, dy = (rect[0] - old[0]) / d, (rect[1] - old[1]) / d
+            self._move_to(self.buddy.x() + dx, self.buddy.y() + dy)
+        self.seat = (hwnd, rect)
+
+
+# ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
 
@@ -470,7 +711,9 @@ class Claudito(QObject):
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.settings = QSettings("corico", "Claudito")
+        # CLAUDITO_PROFILE=test keeps the settings of a test copy apart from yours.
+        profile = os.environ.get("CLAUDITO_PROFILE")
+        self.settings = QSettings("corico", "Claudito-" + profile if profile else "Claudito")
         self.backend = Backend(self.settings)
 
         self.engine = QQmlApplicationEngine()
@@ -486,7 +729,15 @@ class Claudito(QObject):
         self._place_buddy()
         self.buddy.xChanged.connect(lambda _: self._save_pos.start())
         self.buddy.yChanged.connect(lambda _: self._save_pos.start())
+        self.buddy.widthChanged.connect(lambda _: QTimer.singleShot(0, self._keep_on_screen))
+        self.gravity = Gravity(self, self.buddy, self.settings)
+        self.backend.dragStarted.connect(self.gravity.drag_started)
+        self.backend.settingsChanged.connect(lambda: QTimer.singleShot(50, self.gravity.drop))
         self._covered = False   # a full-screen app is on its screen
+        self._quiet_now = False  # Windows asks for quiet (Do not disturb, a presentation)
+        self._quiet_timer = QTimer(self, interval=2000, timeout=self._check_quiet)
+        self._quiet_timer.start()
+        self._check_quiet()
         self._fullscreen = fullscreen.Detector()
         self._apply_visible()
         self._full_timer = QTimer(self, interval=1000, timeout=self._check_fullscreen)
@@ -497,7 +748,16 @@ class Claudito(QObject):
         self._build_tray()
         self.backend.menuRequested.connect(lambda: self.menu.popup(QCursor.pos()))
         self._toast_timer = QTimer(self, singleShot=True, interval=TOAST_MS, timeout=self._hide_toast)
+        self._toast_session = ""
+        self.tray.messageClicked.connect(lambda: self._focus(self._toast_session))
         self.backend.notify.connect(self._notify)
+        self.backend.focusRequested.connect(self._focus)
+        self._sounds = chimes.Chimes(compat.data_dir())
+        self.backend.chime.connect(self._chime)
+        self.hotkey = hotkey.Hotkey(app)
+        self.hotkey.pressed.connect(lambda: self.set_buddy_visible(not self._flag("visible")))
+        if self.settings.value("hotkey", True, type=bool):
+            self.hotkey.register()
         self.backend.usageChanged.connect(self._update_tray)
         self.backend.activityChanged.connect(self._update_tray)
         self.backend.clothesChanged.connect(self._update_tray)
@@ -519,20 +779,34 @@ class Claudito(QObject):
             x = self.settings.value("x", 0, type=int)
             y = self.settings.value("y", 0, type=int)
             if QGuiApplication.screenAt(QPoint(x + w // 2, y + h // 2)):
-                self.buddy.setPosition(x, y)
+                # Saved as if nobody stood at its left (see _store_position).
+                self.buddy.setPosition(x - self.buddy.property("leftW"), y)
                 return
         area = QGuiApplication.primaryScreen().availableGeometry()
         self.buddy.setPosition(area.right() - w - 24, area.bottom() - h - 24)
 
+    def _keep_on_screen(self):
+        """Others at its left make the window wider: never past the screen's edges."""
+        screen = self.buddy.screen()
+        if not screen:
+            return
+        area = screen.availableGeometry()
+        x = min(self.buddy.x(), area.right() + 1 - self.buddy.width())
+        x = max(x, area.left())
+        if x != self.buddy.x():
+            self.buddy.setX(x)
+
     def _store_position(self):
-        self.settings.setValue("x", self.buddy.x())
+        # Where the window would be without the other sessions at its left.
+        self.settings.setValue("x", self.buddy.x() + self.buddy.property("leftW"))
         self.settings.setValue("y", self.buddy.y())
 
     def _flag(self, key):
         return self.settings.value(key, True, type=bool)
 
     def _apply_visible(self):
-        self.buddy.setVisible(self._flag("visible") and not self._covered)
+        hidden = self._covered or self._quiet_now
+        self.buddy.setVisible(self._flag("visible") and not hidden)
 
     def set_buddy_visible(self, on):
         self.settings.setValue("visible", on)
@@ -546,12 +820,45 @@ class Claudito(QObject):
             self._covered = covered
             self._apply_visible()
 
+    def _check_quiet(self):
+        quiet = self.settings.value("respectQuiet", True, type=bool) and focus.windows_wants_quiet()
+        if quiet != self._quiet_now:
+            self._quiet_now = quiet
+            self._apply_visible()
+
+    def _focus(self, sid):
+        """Brings the terminal or app of a session to the front."""
+        pid = self.backend.session_pid(sid)
+        try:
+            focus.bring_forward(pid)
+        except Exception:
+            log_error("focus failed")
+
+    def _chime(self, kind):
+        if self.settings.value("sounds", False, type=bool) and not self._quiet_now:
+            try:
+                self._sounds.play(kind)
+            except Exception:
+                log_error("sound failed")
+
+    def set_hotkey(self, on):
+        self.settings.setValue("hotkey", on)
+        if on:
+            if not self.hotkey.register():
+                self._toast("Claudito", tr("hotkeyTaken"), self._icon("worried", size=64))
+        else:
+            self.hotkey.unregister()
+
     def set_hide_full(self, on):
         self.settings.setValue("hideFull", on)
         self._check_fullscreen()
 
     def set_size(self, key):
         self.settings.setValue("size", key)
+        self.backend.settingsChanged.emit()
+
+    def _set_setting(self, key, value):
+        self.settings.setValue(key, value)
         self.backend.settingsChanged.emit()
 
     def set_on_top(self, on):
@@ -617,6 +924,31 @@ class Claudito(QObject):
             group.addAction(a)
             size_menu.addAction(a)
 
+        skin_menu = menu.addMenu(tr("skin"))
+        skin_group = QActionGroup(skin_menu)
+        current_skin = self.settings.value("skin", "coral")
+        for key in skins.NAMES:
+            a = QAction(tr(key), skin_menu, checkable=True)
+            a.setChecked(key == current_skin)
+            a.triggered.connect(lambda _=False, k=key: (self.settings.setValue("skin", k), self.backend.refresh_skin()))
+            skin_group.addAction(a)
+            skin_menu.addAction(a)
+
+        caption_menu = menu.addMenu(tr("caption"))
+        caption_group = QActionGroup(caption_menu)
+        current_caption = self.settings.value("caption", "bubble")
+        for key in ("bubble", "classic"):
+            a = QAction(tr(key), caption_menu, checkable=True)
+            a.setChecked(key == current_caption)
+            a.triggered.connect(lambda _=False, k=key: self._set_setting("caption", k))
+            caption_group.addAction(a)
+            caption_menu.addAction(a)
+        caption_menu.addSeparator()
+        auto_caption = QAction(tr("captionAuto"), caption_menu, checkable=True)
+        auto_caption.setChecked(self.settings.value("captionAuto", False, type=bool))
+        auto_caption.toggled.connect(lambda on: self._set_setting("captionAuto", on))
+        caption_menu.addAction(auto_caption)
+
         season_menu = menu.addMenu(tr("season"))
         season_group = QActionGroup(season_menu)
         chosen = self.settings.value("season", "auto")
@@ -647,12 +979,32 @@ class Claudito(QObject):
             a.setChecked(self._flag(key))
             a.toggled.connect(lambda on, k=key: self.settings.setValue(k, on))
             notify_menu.addAction(a)
+        notify_menu.addSeparator()
+        sounds = QAction(tr("sounds"), notify_menu, checkable=True)
+        sounds.setChecked(self.settings.value("sounds", False, type=bool))
+        sounds.toggled.connect(lambda on: self.settings.setValue("sounds", on))
+        notify_menu.addAction(sounds)
 
         if compat.IS_WINDOWS:
             hide_full = QAction(tr("hideFull"), menu, checkable=True)
             hide_full.setChecked(self._flag("hideFull"))
             hide_full.toggled.connect(self.set_hide_full)
             menu.addAction(hide_full)
+
+            quiet = QAction(tr("respectQuiet"), menu, checkable=True)
+            quiet.setChecked(self.settings.value("respectQuiet", True, type=bool))
+            quiet.toggled.connect(lambda on: (self.settings.setValue("respectQuiet", on), self._check_quiet()))
+            menu.addAction(quiet)
+
+            grav = QAction(tr("gravity"), menu, checkable=True)
+            grav.setChecked(self.gravity.enabled())
+            grav.toggled.connect(self.gravity.set_enabled)
+            menu.addAction(grav)
+
+            keys = QAction(tr("hotkey"), menu, checkable=True)
+            keys.setChecked(self.settings.value("hotkey", True, type=bool))
+            keys.toggled.connect(self.set_hotkey)
+            menu.addAction(keys)
 
             auto = QAction(tr("autostart"), menu, checkable=True)
             auto.setChecked(install.autostart_enabled())
@@ -682,8 +1034,9 @@ class Claudito(QObject):
             self.set_buddy_visible(not self._flag("visible"))
 
     def _notify(self, kind, view, seconds):
-        if not self._flag("notifyWaiting" if kind == "waiting" else "notifyDone"):
+        if not self._flag("notifyWaiting" if kind == "waiting" else "notifyDone") or self._quiet_now:
             return
+        self._toast_session = view.get("session", "")
         if kind == "waiting":
             title = tr("toastWaiting")
             # A permission request says which tool; a question, only that it waits.
@@ -710,7 +1063,7 @@ class Claudito(QObject):
     def _quiet(self):
         """Nobody would miss Claudito for a few seconds. Claude Code has to be
         at rest too: its hooks use the files that an update replaces."""
-        return (self.backend.mode in ("idle", "sleep") and not self._covered
+        return (self.backend.mode in ("idle", "sleep") and not self._covered and not self.gravity.dragging
                 and not self.panel.isVisible() and not self.menu.isVisible())
 
     def _leave(self):
@@ -718,7 +1071,8 @@ class Claudito(QObject):
         self.app.quit()
 
     def _icon(self, mood, **kw):
-        return QIcon(tray_pixmap(mood, hat=self.backend.seasonHat, outfit=self.backend.seasonOutfit, **kw))
+        return QIcon(tray_pixmap(mood, hat=self.backend.seasonHat, outfit=self.backend.seasonOutfit,
+                                 skin=self.backend.skin, **kw))
 
     def _update_tray(self):
         mode = self.backend.mode

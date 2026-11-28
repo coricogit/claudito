@@ -54,6 +54,7 @@ PlasmoidItem {
     case "oops": return S.t("oops")
     case "done": return S.t("done")
     case "idle": return S.t("idle")
+    case "compact": return S.t("compact")
     default: return S.t("sleep")
     }
   }

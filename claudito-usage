@@ -257,7 +257,59 @@ def totals(entries):
         "daily": [{"day": k, **v} for k, v in sorted(daily.items())],
         "projects": ranked(projects, 5),
         "models": ranked(models, 5),
+        "activity": activity(entries, sessions, today),
     }
+
+
+CALENDAR_DAYS = 140   # 20 weeks
+# id -> what it takes
+GOALS = {"streak7": 7, "million": 1_000_000, "sessions100": 100, "nightOwl": 1, "marathon": 3 * 3600}
+
+
+def activity(entries, sessions, today):
+    """The calendar of the last 20 weeks, the streak of days in a row and a
+    few achievements, over every transcript kept (not only the last 30 days)."""
+    per_day = {}
+    for e in entries:
+        for day, per_project in e["days"].items():
+            c = per_day.setdefault(day, {"out": 0, "msgs": 0})
+            for per_model in per_project.values():
+                for m in per_model.values():
+                    c["out"] += m.get("out", 0)
+                    c["msgs"] += m.get("msgs", 0)
+    first = today - dt.timedelta(days=CALENDAR_DAYS - 1)
+    calendar = []
+    for i in range(CALENDAR_DAYS):
+        day = (first + dt.timedelta(days=i)).isoformat()
+        c = per_day.get(day) or {"out": 0, "msgs": 0}
+        calendar.append({"day": day, "out": c["out"], "msgs": c["msgs"]})
+
+    active = sorted(dt.date.fromisoformat(d) for d, c in per_day.items() if c["msgs"] > 0)
+    best = run = 0
+    prev = None
+    for d in active:
+        run = run + 1 if prev and d - prev == dt.timedelta(days=1) else 1
+        best = max(best, run)
+        prev = d
+    streak = 0
+    days = set(active)
+    d = today if today in days else today - dt.timedelta(days=1)   # today may not have started yet
+    while d in days:
+        streak += 1
+        d -= dt.timedelta(days=1)
+
+    def hour(ts):
+        return dt.datetime.fromtimestamp(ts).hour
+
+    values = {
+        "streak7": best,
+        "million": sum(c["out"] for c in per_day.values()),
+        "sessions100": len(sessions),
+        "nightOwl": int(any(1 <= hour(s["last"]) < 5 or 1 <= hour(s["first"]) < 5 for s in sessions.values())),
+        "marathon": max((s["last"] - s["first"] for s in sessions.values()), default=0),
+    }
+    achievements = [{"id": k, "value": values[k], "goal": g, "got": values[k] >= g} for k, g in GOALS.items()]
+    return {"calendar": calendar, "streak": streak, "best": best, "achievements": achievements}
 
 
 def main():

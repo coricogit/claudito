@@ -19,11 +19,12 @@ at [this version](https://github.com/coricogit/claudito/tree/ab9e865): after clo
 | Making artifacts, skills, MCP calls | Beret | Paints |
 | Waiting for your permission or answer | (keeps its hat) | Waves, "!" bubble |
 | A tool failed | — | Sweat drop |
+| Compacting the conversation | — | Squashes a box of papers |
 | Finished | Party hat | Jumps with stars |
 | Nothing going on for 10 min | Nightcap | Zzz |
 
 Claudito lives in a transparent, frameless window that stays above your other
-windows. Under it, a caption says what it's doing and in which project.
+windows. Above it, a speech bubble says what it's doing and in which project.
 
 ## Install
 
@@ -90,8 +91,33 @@ it). Remove everything with `py windows\install.py --uninstall`.
 **The buddy** starts in the bottom-right corner of your main screen.
 
 - drag it anywhere: it remembers where you left it, even across reboots
-- click it to make it hop
+- click it to make it hop; if Claude is waiting for you or has just finished,
+  it also brings that session's terminal or app to the front (so does clicking
+  a notification)
 - right-click it for the menu
+- **Win+Alt+C** shows or hides it from anywhere (it can be turned off in the
+  menu)
+
+Above it, a **speech bubble** says what it's doing and in which project
+(*Caption* switches back to the classic caption underneath, or shows it only
+when something changes or you hover it). When a task ends the bubble turns
+into a **wooden sign** with a summary: how long it took, lines added and
+removed, files changed, commands and errors.
+
+When it starts **subagents**, little Clauditos follow it, each wearing the hat
+of what it does, and leave when they finish.
+
+A **battery** over its head shows the plan limit closest to running out: when
+you hover it, and always from 80 %, when it also sweats while working. At
+100 % it naps and says when it will be back.
+
+**Gravity** (in the menu, off at first): let go of it and it falls, with a
+bounce, onto the taskbar or onto the top edge of the window below it, sits
+there with its legs hanging and moves with the window. Close, minimize or
+maximize that window and it falls again.
+
+*Colour* changes its body: coral, Kanagawa, mint, midnight or the Windows
+accent colour. The tray icon and the usage panel follow it.
 
 **The tray icon** is a mini Claudito whose face follows what Claude is doing:
 asleep, focused while it works, happy when it's done, worried when something
@@ -102,8 +128,9 @@ your plan's 5-hour and weekly limits is used. From 80 % it looks worried.
 - **click**: the usage panel
 - **middle-click**: show or hide the buddy
 - **right-click**: show the buddy, usage, size (small / medium / large),
-  season, always on top, notifications, hide behind full-screen apps, start with
-  Windows, quit
+  colour, caption, season, always on top, notifications and sounds, hide behind
+  full-screen apps, keep quiet with Do not disturb, gravity, the Win+Alt+C
+  shortcut, start with Windows, quit
 
 **Seasons**: Claudito dresses for the season where you live (from the country
 in Windows settings, so it is right in both hemispheres). The hat shows when
@@ -118,13 +145,22 @@ one or takes either piece off.
 | Autumn | Acorn cap with a leaf | Knitted sweater |
 | Winter | Bobble hat | Scarf |
 
-**Several sessions**: one that needs you always shows first, then the ones
-working, then the idle ones.
+**Several sessions**: every session that is awake gets its own Claudito, a
+little smaller and with its project underneath; the one that needs you is in
+front, then the ones working, then the idle ones. Past three, the rest show as
+"+2". Click one to go to its window.
 
 **Notifications**: Windows tells you when Claude has been waiting for you for
 more than 5 seconds and when a task of a minute or more ends. The notification
 goes away by itself after 5 seconds. Permissions in the Claude desktop app are
 left to the app's own notifications.
+
+**Sounds** (under *Notifications*, off at first): an 8-bit beep when Claude
+starts waiting for you and another when a task of 10 seconds or more ends.
+
+**Do not disturb**: while Windows' Do not disturb is on or during a
+presentation, Claudito hides and neither notifies nor beeps; only the tray icon
+stays. *Keep quiet with Do not disturb* turns this off.
 
 **Full screen**: the buddy hides while a game, video or presentation covers
 its screen.
@@ -143,6 +179,9 @@ Click the tray icon for:
 - plan limits: 5-hour window and week, with when each one resets
 - tokens written/read, replies and sessions for today, 7 and 30 days
 - a 14-day chart and the projects and models you use most
+- a calendar of your activity over the last 20 weeks, your streak of days in a
+  row and a few achievements (a week in a row, 1 M tokens, 100 sessions, night
+  owl, 3-hour marathon), counted over all your transcripts
 - a button to open your usage page on claude.ai
 
 It closes when you click elsewhere. Everything comes from files Claude Code
@@ -168,6 +207,11 @@ it:
 | Seasons | `windows\seasons.py` | `Character.qml`, `sprites.js` |
 | Full-screen detection | `windows\fullscreen.py` | — |
 | Updates (installed copy only) | `windows\updater.py` | — |
+| Gravity | `windows\gravity.py` | — |
+| Going to a session's window, Do not disturb | `windows\focus.py` | — |
+| Sounds | `windows\chimes.py` | — |
+| Win+Alt+C shortcut | `windows\hotkey.py` | — |
+| Body colours | `windows\skins.py` | `Character.qml`, `MiniClaudito.qml` |
 | App and tray | `windows\claudito.pyw` | — |
 
 `windows\compat.py` points the scripts' `$XDG_RUNTIME_DIR` and
@@ -194,7 +238,9 @@ Claudito goes back to relying on the hooks alone.
 If the hook fails it says so in `%LOCALAPPDATA%\claudito\hook.log`; the app,
 in `claudito.log` next to it.
 
-Tests: `py -m unittest discover -s windows/tests`.
+Tests: `py -m unittest discover -s windows/tests`. To try a copy without
+touching yours: `CLAUDITO_PROFILE=test` gives it settings of its own, and
+another `LOCALAPPDATA` a data folder of its own.
 
 The caption shows file names, search patterns, web domains and the
 descriptions of terminal commands, never file contents.

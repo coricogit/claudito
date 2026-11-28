@@ -23,6 +23,14 @@ var STRINGS = {
     oops: "Oops, that failed",
     done: "Done!",
     idle: "Ready",
+    compact: "Tidying up the conversation…",
+    limitReached: "Plan limit reached",
+    backAt: "back at %1",
+    doneIn: "Done in %1!",
+    summaryLines: "+%1 −%2 · %3 files",
+    summaryFile: "+%1 −%2 · 1 file",
+    summaryCmds: "%1 commands · %2 errors",
+    agents: "%1 subagents",
     sleep: "Zzz…"
   },
   es: {
@@ -47,6 +55,14 @@ var STRINGS = {
     oops: "Uy, eso falló",
     done: "¡Listo!",
     idle: "Listo para ayudar",
+    compact: "Compactando la conversación…",
+    limitReached: "Límite del plan alcanzado",
+    backAt: "vuelvo a las %1",
+    doneIn: "¡Listo en %1!",
+    summaryLines: "+%1 −%2 · %3 archivos",
+    summaryFile: "+%1 −%2 · 1 archivo",
+    summaryCmds: "%1 comandos · %2 errores",
+    agents: "%1 subagentes",
     sleep: "Zzz…"
   }
 }

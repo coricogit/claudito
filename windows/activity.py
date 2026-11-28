@@ -12,7 +12,7 @@ import json
 import os
 
 TOOL_MODES = {"build", "terminal", "search", "explore", "lead", "plan", "create", "work"}
-BUSY_MODES = TOOL_MODES | {"thinking", "oops"}
+BUSY_MODES = TOOL_MODES | {"thinking", "oops", "compact"}
 
 DONE_SECONDS = 6
 WAKE_SECONDS = 3
@@ -23,6 +23,8 @@ LOST_WAIT_SECONDS = 1800  # a request nobody answered, with no session file to a
 GONE_SECONDS = 5          # missing from the registry this long: it was closed
 SETTLE_SECONDS = 1.5      # a session turns idle just before its Stop event lands
 HAT_GAP_SECONDS = 1.5     # short "thinking" gaps between tools keep the hat on
+AGENT_SECONDS = 900       # a subagent nobody heard from in this long is gone
+CROWD = 3                 # sessions shown beside the main one, at most
 
 # Which session is shown when there are several; the latest wins a tie.
 RANK = {"waiting": 4, "done": 3, "wake": 1, "idle": 1, "sleep": 0}
@@ -33,7 +35,8 @@ BUSY_RANK = 2
 DESKTOP = {"claude-desktop", "claude-desktop-3p"}
 QUESTIONS = {"AskUserQuestion", "ExitPlanMode"}
 
-ASLEEP = {"mode": "sleep", "tool": "", "detail": "", "project": "", "ts": 0, "session": "", "turn": 0}
+ASLEEP = {"mode": "sleep", "tool": "", "detail": "", "project": "", "ts": 0, "session": "", "turn": 0,
+          "desktop": False, "pid": 0, "resume": "", "agents": [], "stats": {}}
 
 
 def sessions_dir():
@@ -72,7 +75,7 @@ def read_registry(folder=None, alive=None):
         old = out.get(d["sessionId"])
         if not old or since >= old["since"]:
             out[d["sessionId"]] = {"status": d.get("status"), "since": since,
-                                   "desktop": d.get("entrypoint") in DESKTOP}
+                                   "desktop": d.get("entrypoint") in DESKTOP, "pid": int(stem)}
     return out
 
 
@@ -148,6 +151,40 @@ def session_mode(s, now, live=None, gone=False):
     return raw
 
 
+def agents_of(s, now, mode):
+    """[{"id", "mode", "detail", "type"}] of the subagents of a session at work, oldest first."""
+    agents = s.get("agents")
+    if mode == "sleep" or not isinstance(agents, dict):
+        return []
+    out = []
+    for aid, a in agents.items():
+        if not isinstance(a, dict) or now - _number(a.get("ts")) >= AGENT_SECONDS:
+            continue
+        out.append({"id": str(aid), "mode": str(a.get("mode") or "thinking"), "detail": str(a.get("detail") or ""),
+                    "type": str(a.get("type") or ""), "ts": _number(a.get("ts"))})
+    out.sort(key=lambda a: a["ts"])
+    return out
+
+
+def stats_of(s):
+    """What the last turn did: {"add", "del", "files", "cmds", "errs"}, all numbers."""
+    st = s.get("stats")
+    if not isinstance(st, dict):
+        return {}
+    files = st.get("files")
+    out = {"add": _number(st.get("add")), "del": _number(st.get("del")),
+           "files": len(files) if isinstance(files, list) else 0,
+           "cmds": _number(st.get("cmds")), "errs": _number(st.get("errs"))}
+    return out if any(out.values()) else {}
+
+
+def crowd(views, shown, limit=CROWD):
+    """The other sessions worth showing beside `shown`: awake, most urgent first."""
+    others = [v for sid, v in views.items() if sid != shown.get("session") and v["mode"] != "sleep"]
+    others.sort(key=lambda v: (RANK.get(v["mode"], BUSY_RANK), v["ts"]), reverse=True)
+    return others[:limit], max(0, len(others) - limit)
+
+
 def _resting(age):
     return "idle" if age < IDLE_SECONDS else "sleep"
 
@@ -178,8 +215,9 @@ class Tracker:
             live = (registry or {}).get(sid)
             # Not at the first miss: its file may be half-written right now.
             gone = registry is not None and sid in self.seen and now - self.seen[sid] > GONE_SECONDS
+            mode = session_mode(s, now, live, gone)
             views[sid] = {
-                "mode": session_mode(s, now, live, gone),
+                "mode": mode,
                 "tool": str(s.get("tool") or ""),
                 "detail": str(s.get("detail") or ""),
                 "project": str(s.get("project") or ""),
@@ -187,6 +225,10 @@ class Tracker:
                 "turn": _number(s.get("turn")),
                 "session": sid,
                 "desktop": bool((live or {}).get("desktop")),
+                "pid": (live or {}).get("pid") or 0,
+                "resume": str(s.get("resume") or ""),
+                "agents": agents_of(s, now, mode),
+                "stats": stats_of(s),
             }
         best = max(views.values(), key=lambda v: (RANK.get(v["mode"], BUSY_RANK), v["ts"]),
                    default=dict(ASLEEP))
@@ -231,3 +273,32 @@ class Notifier:
                 if v["ts"] >= self.started and took >= self.LONG_TASK:
                     out.append(("done", v, took))
         return out
+
+
+class Chimes:
+    """Decides when to play a sound: as soon as a session starts waiting for
+    you, and when a task of at least a few seconds ends."""
+
+    MIN_TASK = 10
+
+    def __init__(self, now):
+        self.started = now
+        self.heard = {}   # session -> (mode, event ts) already played
+
+    def update(self, views, now):
+        out = []
+        for sid, v in views.items():
+            key = (v["mode"], v["ts"])
+            if v["mode"] not in ("waiting", "done"):
+                self.heard.pop(sid, None)
+                continue
+            if self.heard.get(sid) == key:
+                continue
+            self.heard[sid] = key
+            if v["ts"] < self.started:
+                continue
+            if v["mode"] == "waiting":
+                out.append("waiting")
+            elif v["turn"] and v["ts"] - v["turn"] >= self.MIN_TASK:
+                out.append("done")
+        return sorted(set(out), reverse=True)   # "waiting" first

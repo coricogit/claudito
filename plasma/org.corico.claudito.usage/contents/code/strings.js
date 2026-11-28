@@ -40,7 +40,19 @@ var STRINGS = {
     tooltip: "5 h: %1 · week: %2",
     unknown: "?",
     ago: "%1 ago",
-    noData: "No usage yet"
+    noData: "No usage yet",
+    activity: "Activity",
+    calendar: "Last 20 weeks",
+    streak: "%1 days in a row",
+    streakNone: "No streak yet: come back tomorrow",
+    bestStreak: "best: %1",
+    dayTip: "%1\n%2 tokens written",
+    ach_streak7: "A week in a row",
+    ach_million: "1 M tokens written",
+    ach_sessions100: "100 sessions",
+    ach_nightOwl: "Night owl",
+    ach_nightOwlTip: "A session between 1 and 5 in the morning",
+    ach_marathon: "3-hour marathon"
   },
   es: {
     title: "Uso de Claude",
@@ -81,7 +93,19 @@ var STRINGS = {
     tooltip: "5 h: %1 · semana: %2",
     unknown: "?",
     ago: "hace %1",
-    noData: "Sin uso todavía"
+    noData: "Sin uso todavía",
+    activity: "Actividad",
+    calendar: "Últimas 20 semanas",
+    streak: "%1 días seguidos",
+    streakNone: "Aún sin racha: vuelve mañana",
+    bestStreak: "mejor: %1",
+    dayTip: "%1\n%2 tokens escritos",
+    ach_streak7: "Una semana seguida",
+    ach_million: "1 M de tokens escritos",
+    ach_sessions100: "100 sesiones",
+    ach_nightOwl: "Noctámbulo",
+    ach_nightOwlTip: "Una sesión entre la 1 y las 5 de la mañana",
+    ach_marathon: "Maratón de 3 horas"
   }
 }
 

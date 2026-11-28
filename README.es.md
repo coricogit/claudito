@@ -19,11 +19,12 @@ en [esta versión](https://github.com/coricogit/claudito/tree/ab9e865): después
 | Creando artifacts, skills o usando MCP | Boina | Pinta |
 | Esperando tu permiso o tu respuesta | (mantiene el que llevaba) | Saluda, con un «!» |
 | Una herramienta falló | — | Gota de sudor, ojos `> <` |
+| Compactando la conversación | — | Aplasta una caja de papeles |
 | Terminó | Gorro de fiesta | Salta entre confeti |
 | 10 minutos sin actividad | Gorro de dormir | Zzz |
 
 Claudito vive en una ventana transparente y sin bordes que se queda por encima
-de las demás. Debajo, un rótulo dice qué está haciendo y en qué proyecto.
+de las demás. Encima, un bocadillo dice qué está haciendo y en qué proyecto.
 
 ## Instalación
 
@@ -94,8 +95,35 @@ reinstala si la mueves). Para quitarlo todo:
 **El muñeco** empieza en la esquina inferior derecha de tu pantalla principal.
 
 - arrástralo a donde quieras: recuerda dónde lo dejaste, también al reiniciar
-- haz clic y da un saltito
+- haz clic y da un saltito; si Claude te está esperando o acaba de terminar,
+  además trae al frente la terminal o la aplicación de esa sesión (lo mismo al
+  hacer clic en un aviso)
 - clic derecho para el menú
+- **Win+Alt+C** lo muestra o lo oculta desde cualquier sitio (se desactiva en
+  el menú)
+
+Encima lleva un **bocadillo** con lo que hace y en qué proyecto (en *Rótulo*
+puedes volver al rótulo clásico de debajo, o dejarlo solo para cuando algo
+cambia o pasas el ratón). Al terminar, el bocadillo se convierte en un **cartel
+de madera** con el resumen: cuánto ha tardado, líneas añadidas y quitadas,
+archivos tocados, comandos y errores.
+
+Cuando lanza **subagentes**, salen Clauditos pequeños detrás de él, cada uno
+con el sombrero de lo que hace, y se van cuando terminan.
+
+Una **pila** sobre la cabeza muestra el límite del plan más cercano a
+agotarse: al pasar el ratón, y siempre a partir del 80 %, cuando además suda
+mientras trabaja. Al llegar al 100 % se echa a dormir y dice a qué hora
+vuelve.
+
+**Gravedad** (en el menú, desactivada al empezar): al soltarlo cae con un
+rebote hasta la barra de tareas o hasta el borde de la ventana que tenga
+debajo, se queda ahí sentado con las piernas colgando y se mueve con ella. Si
+la cierras, minimizas o maximizas, vuelve a caer.
+
+En *Color* puedes cambiar el color del cuerpo: coral, Kanagawa, menta,
+medianoche o el color de acento de Windows. Lo llevan también el icono de la
+bandeja y el panel de uso.
 
 **El icono de la bandeja** es un mini Claudito cuya cara sigue lo que hace
 Claude: dormido, concentrado mientras trabaja, contento cuando termina y
@@ -107,8 +135,9 @@ plan. A partir del 80 % pone cara de agobio.
 - **clic**: el panel de uso
 - **clic central**: mostrar u ocultar el muñeco
 - **clic derecho**: mostrar el muñeco, uso, tamaño (pequeño / mediano /
-  grande), estación, siempre encima, avisos, ocultar con apps a pantalla completa,
-  iniciar con Windows, salir
+  grande), color, rótulo, estación, siempre encima, avisos y sonidos, ocultar
+  con apps a pantalla completa, callarse con «No molestar», gravedad, atajo
+  Win+Alt+C, iniciar con Windows, salir
 
 **Estaciones**: Claudito se viste según la estación de donde vives (por el
 país de la configuración de Windows, así que acierta en los dos hemisferios).
@@ -123,13 +152,22 @@ en el menú, puedes elegir otra o quitarle cualquiera de las dos prendas.
 | Otoño | Gorro de bellota con una hoja | Suéter tejido |
 | Invierno | Gorro de lana con pompón | Bufanda |
 
-**Varias sesiones**: primero se muestra la que te necesita, después las que
-trabajan y al final las inactivas.
+**Varias sesiones**: cada sesión despierta tiene su Claudito, un poco más
+pequeño y con su proyecto debajo; delante va la que te necesita, después las
+que trabajan y al final las inactivas. Con más de tres, el resto se cuenta
+como «+2». Haz clic en uno para ir a su ventana.
 
 **Avisos**: Windows te avisa cuando Claude lleva más de 5 segundos
 esperándote y cuando termina una tarea de un minuto o más. El aviso se quita
 solo a los 5 segundos. De los permisos en la aplicación de escritorio de Claude
 ya avisa la propia aplicación.
+
+**Sonidos** (en *Avisos*, desactivados al empezar): un pitido 8-bit cuando
+Claude empieza a esperarte y otro al terminar una tarea de 10 segundos o más.
+
+**No molestar**: con el «No molestar» de Windows activado o durante una
+presentación, Claudito se esconde y no avisa ni suena; queda solo el icono de
+la bandeja. Se desactiva con *Callarse con «No molestar»*.
 
 **Pantalla completa**: el muñeco se oculta mientras un juego, un vídeo o una
 presentación ocupa su pantalla.
@@ -148,6 +186,9 @@ Haz clic en el icono de la bandeja para ver:
 - los límites del plan: ventana de 5 horas y semana, y cuándo se reinician
 - tokens escritos y leídos, respuestas y sesiones de hoy, 7 y 30 días
 - una gráfica de 14 días y los proyectos y modelos que más usas
+- un calendario de actividad de las últimas 20 semanas, tu racha de días
+  seguidos y unos logros (una semana seguida, 1 M de tokens, 100 sesiones,
+  noctámbulo, maratón de 3 horas), calculados con todos tus historiales
 - un botón para abrir tu página de uso en claude.ai
 
 Se cierra al hacer clic fuera. Todo sale de archivos que Claude Code guarda en
@@ -174,6 +215,11 @@ copiarlo:
 | Estaciones | `windows\seasons.py` | `Character.qml`, `sprites.js` |
 | Detección de pantalla completa | `windows\fullscreen.py` | — |
 | Actualizaciones (solo la copia instalada) | `windows\updater.py` | — |
+| Gravedad | `windows\gravity.py` | — |
+| Ir a la ventana de una sesión, «No molestar» | `windows\focus.py` | — |
+| Sonidos | `windows\chimes.py` | — |
+| Atajo Win+Alt+C | `windows\hotkey.py` | — |
+| Colores del cuerpo | `windows\skins.py` | `Character.qml`, `MiniClaudito.qml` |
 | Aplicación y bandeja | `windows\claudito.pyw` | — |
 
 `windows\compat.py` apunta `$XDG_RUNTIME_DIR` y `$XDG_CACHE_HOME` de los
@@ -200,7 +246,9 @@ Claudito vuelve a usar solo los hooks.
 Si el hook falla, lo deja escrito en `%LOCALAPPDATA%\claudito\hook.log`; la
 aplicación, en `claudito.log`, al lado.
 
-Pruebas: `py -m unittest discover -s windows/tests`.
+Pruebas: `py -m unittest discover -s windows/tests`. Para probar una copia sin
+tocar la tuya: `CLAUDITO_PROFILE=prueba` le da ajustes propios, y otro
+`LOCALAPPDATA` una carpeta de datos propia.
 
 El rótulo muestra nombres de archivo, patrones de búsqueda, dominios web y la
 descripción de los comandos de terminal, nunca el contenido de los archivos.

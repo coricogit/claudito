@@ -16,7 +16,8 @@ STATUS_CMD="~/.local/bin/claudito-statusline"
 SETTINGS="$HOME/.claude/settings.json"
 HOOK_CMD="~/.local/bin/claudito-hook"
 EVENTS=(SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure
-        PermissionRequest Notification Stop SessionEnd)
+        PermissionRequest Notification Stop SessionEnd
+        SubagentStart SubagentStop PreCompact)
 
 step() { printf '\n\e[1m==> %s\e[0m\n' "$*"; }
 need() { command -v "$1" >/dev/null || { echo "Missing: $1" >&2; exit 1; }; }
