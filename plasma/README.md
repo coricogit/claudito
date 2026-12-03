@@ -33,7 +33,6 @@ You need Plasma 6, `python3`, `jq` and `notify-send` (libnotify).
 ```bash
 git clone https://github.com/coricogit/claudito.git ~/src/claudito
 cd ~/src/claudito
-git checkout plasma-1.3
 ./install.sh
 ```
 
