@@ -1,0 +1,94 @@
+#!/bin/bash
+# Connects Claudito to Claude Code: adds claudito-hook as an async hook on the
+# session, prompt, tool, notification and stop events, and claudito-statusline
+# as the status line, in ~/.claude/settings.json. Your other settings and hooks
+# are kept, a status line you already have is left alone, and a backup goes to
+# settings.json.claudito-backup.
+#
+#   ./claudito-setup            connect
+#   ./claudito-setup --check    exit 0 if connected, 1 if not
+#   ./claudito-setup --remove   disconnect
+
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+# With ~ instead of $HOME, as Claude Code expands it, so the file stays portable.
+TILDE_DIR="${DIR/#$HOME/\~}"
+# Each command first checks that its script is still there, so removing the
+# folder (without ./claudito-setup --remove) leaves Claude
+# Code with a quiet no-op instead of a hook or status line that fails.
+guarded() { printf '[ -x %s ] && exec %s; true' "$1" "$1"; }
+HOOK_CMD="$(guarded "$TILDE_DIR/claudito-hook")"
+STATUS_CMD="$(guarded "$TILDE_DIR/claudito-statusline")"
+EVENTS=(SessionStart UserPromptSubmit PreToolUse PostToolUse PostToolUseFailure
+        PermissionRequest Notification Stop SessionEnd
+        SubagentStart SubagentStop PreCompact)
+
+command -v jq >/dev/null || { echo "Missing: jq" >&2; exit 1; }
+
+# Drop every hook entry that runs a claudito-hook, from here or an older install.
+JQ_REMOVE='
+  if .hooks then
+    .hooks |= (with_entries(
+      .value |= (map(.hooks |= map(select((.command // "") | contains("claudito-hook") | not)))
+                 | map(select((.hooks | length) > 0)))
+    ) | with_entries(select((.value | length) > 0)))
+    | if (.hooks | length) == 0 then del(.hooks) else . end
+  else . end'
+
+edit_settings() {   # $1 = jq program, extra args after
+  local prog="$1"; shift
+  local dir; dir="$(dirname "$SETTINGS")"
+  # settings.json can hold API keys: everything written here is private (0600),
+  # through fresh temporary files next to it, so an existing backup's
+  # permissions or a planted symlink are never reused.
+  mkdir -p -m 700 "$dir"
+  [[ -f $SETTINGS ]] || ( umask 077; echo '{}' > "$SETTINGS" )
+  local bak tmp
+  bak="$(mktemp "$dir/.settings.json.claudito-backup.XXXXXX")"
+  tmp="$(mktemp "$dir/.settings.json.XXXXXX")"
+  trap 'rm -f "$bak" "$tmp"' RETURN
+  cat "$SETTINGS" > "$bak"
+  mv -f "$bak" "$SETTINGS.claudito-backup"
+  jq "$@" "$prog" "$SETTINGS" > "$tmp"
+  jq -e . "$tmp" >/dev/null   # never write broken JSON
+  mv -f "$tmp" "$SETTINGS"
+}
+
+case "${1:-}" in
+  --check)
+    [[ -f $SETTINGS ]] || exit 1
+    jq -e --arg cmd "$HOOK_CMD" --argjson n "${#EVENTS[@]}" '
+      [(.hooks // {})[][]?.hooks[]? | select(.command == $cmd)] | length >= $n
+    ' "$SETTINGS" >/dev/null
+    exit $?
+    ;;
+  --remove)
+    [[ -f $SETTINGS ]] || exit 0
+    edit_settings "$JQ_REMOVE"' |
+      if ((.statusLine.command // "") | contains("claudito-statusline")) then del(.statusLine) else . end'
+    echo "Claudito disconnected from Claude Code (backup: $SETTINGS.claudito-backup)."
+    exit 0
+    ;;
+  "" ) ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
+
+events_json="$(printf '%s\n' "${EVENTS[@]}" | jq -R . | jq -s .)"
+edit_settings "$JQ_REMOVE"' |
+  reduce $events[] as $e (.;
+    .hooks[$e] = ((.hooks[$e] // []) + [{
+      "hooks": [{ "type": "command", "command": $cmd, "async": true, "timeout": 5 }]
+    }]))' --arg cmd "$HOOK_CMD" --argjson events "$events_json"
+echo "Hooked: ${EVENTS[*]}"
+
+current="$(jq -r '.statusLine.command // ""' "$SETTINGS")"
+if [[ -z $current || $current == *claudito-statusline* ]]; then
+  edit_settings '.statusLine = {"type": "command", "command": $s}' --arg s "$STATUS_CMD"
+  echo "Status line: claudito-statusline (model · context · 5h · 7d)"
+else
+  echo "You already have a status line ($current); left as is."
+  echo "Without claudito-statusline the panel can't show plan limits or the live session."
+fi
+echo "Done. New Claude Code sessions pick this up; in an open one, run /hooks once."

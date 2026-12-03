@@ -1,0 +1,14 @@
+[Unit]
+Description=Claudito: follows Claude Code for the KDE Plasma widgets
+Documentation=file://@DIR@/README.md
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -B @DIR@/claudito-watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

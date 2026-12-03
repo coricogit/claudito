@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <!-- small, medium, large -->
+    <entry name="size" type="String"><default>medium</default></entry>
+    <!-- coral, kanagawa, mint, midnight, accent -->
+    <entry name="skin" type="String"><default>coral</default></entry>
+    <!-- bubble or classic -->
+    <entry name="caption" type="String"><default>bubble</default></entry>
+    <entry name="captionAuto" type="Bool"><default>false</default></entry>
+    <!-- auto, spring, summer, autumn, winter, none -->
+    <entry name="season" type="String"><default>auto</default></entry>
+    <entry name="wearHat" type="Bool"><default>true</default></entry>
+    <entry name="wearOutfit" type="Bool"><default>true</default></entry>
+    <entry name="notifyWaiting" type="Bool"><default>true</default></entry>
+    <entry name="notifyDone" type="Bool"><default>true</default></entry>
+    <entry name="sounds" type="Bool"><default>false</default></entry>
+    <entry name="respectQuiet" type="Bool"><default>true</default></entry>
+  </group>
+</kcfg>

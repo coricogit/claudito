@@ -4,8 +4,7 @@ Un muñequito en pixel art en tu escritorio de Windows que muestra lo que está
 haciendo [Claude Code](https://claude.com/claude-code), con un sombrero o casco
 distinto para cada tipo de trabajo.
 
-*[Read in English](README.md)* · ¿Usas KDE Plasma? Los widgets de Plasma están
-en [esta versión](https://github.com/coricogit/claudito/tree/ab9e865): después de clonar, ejecuta `git checkout ab9e865`.
+*[Read in English](README.md)* · ¿Usas KDE Plasma? Mira [plasma/README.es.md](plasma/README.es.md).
 
 | Claude Code está… | Sombrero | Animación |
 |---|---|---|
