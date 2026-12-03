@@ -11,6 +11,8 @@ Item {
   property int headRoom: 0
   // Body colours {front, side, top}; null is the usual coral.
   property var colors: null
+  // A little "!": Claude Code is waiting for you.
+  property bool badge: false
   readonly property int gh: headRoom > 0 ? headRoom + 13 : 14
   readonly property real p: Math.max(1, Math.floor(Math.min(width / gw, height / gh)))
   property bool blink: false
@@ -22,6 +24,7 @@ Item {
   onClothesChanged: canvas.requestPaint()
   onHeadRoomChanged: canvas.requestPaint()
   onColorsChanged: canvas.requestPaint()
+  onBadgeChanged: canvas.requestPaint()
   onWidthChanged: canvas.requestPaint()
   onHeightChanged: canvas.requestPaint()
 
@@ -69,6 +72,12 @@ Item {
       }
       if (m === "worried") { px(14, 1, 1, 1, "#74C0FC"); px(14, 2, 1, 2, "#1C7ED6") }
       if (m === "happy") { px(3, 7, 2, 1, "#F28B82"); px(12, 7, 2, 1, "#F28B82") }
+      if (root.badge) {
+        var by = -root.headRoom
+        px(13, by, 3, 8, "#E67700")
+        px(14, by + 1, 1, 4, "#FFF3BF")
+        px(14, by + 6, 1, 1, "#FFF3BF")
+      }
     }
   }
 }

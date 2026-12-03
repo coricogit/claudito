@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Follows what Claude Code is doing, for the KDE Plasma widgets.
+
+Runs as the claudito-watch.service user unit. Twice a second it reads what
+claudito-hook and Claude Code left on disk (see activity.py) and writes what to
+show to $XDG_RUNTIME_DIR/claudito/view.json. It also sends the notifications
+(clicking one brings the session's window to the front) and plays the 8-bit
+sounds, as the desktop widget's settings say (~/.local/state/claudito/plasma.json),
+and keeps quiet while Plasma's Do not disturb is on.
+"""
+import sys
+
+sys.dont_write_bytecode = True   # new files in the plugin folder reload the shell
+
+import fcntl  # noqa: E402
+import html  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import shutil  # noqa: E402
+import signal  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+import traceback  # noqa: E402
+
+import activity  # noqa: E402
+import chimes  # noqa: E402
+import focus  # noqa: E402
+import limits  # noqa: E402
+import seasons  # noqa: E402
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+DIR = os.path.join(RUNTIME, "claudito")
+STATE = os.path.join(DIR, "state.json")
+VIEW = os.path.join(DIR, "view.json")
+STATUSLINE = os.path.join(DIR, "statusline.json")
+POLL_SECONDS = 0.5
+SEASON_SECONDS = 60
+QUIET_SECONDS = 3
+SETTINGS = os.path.join(os.path.expanduser("~"), ".local", "state", "claudito", "plasma.json")
+DEFAULTS = {"notifyWaiting": True, "notifyDone": True, "sounds": False, "respectQuiet": True}
+STRINGS = {
+    "en": {"waiting": "Claude Code needs you", "waitingText": "It is waiting for your answer.",
+           "done": "Claude Code finished", "doneText": "It took {}.", "go": "Go to the window",
+           "s": "{} s", "ms": "{} min {} s", "hm": "{} h {} min"},
+    "es": {"waiting": "Claude Code te necesita", "waitingText": "Está esperando tu respuesta.",
+           "done": "Claude Code terminó", "doneText": "Ha tardado {}.", "go": "Ir a la ventana",
+           "s": "{} s", "ms": "{} min {} s", "hm": "{} h {} min"},
+}
+
+
+def tr(key):
+    lang = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or os.environ.get("LANG") or ""
+    return STRINGS["es" if lang.startswith("es") else "en"][key]
+
+
+def settings():
+    """The widget's notification and sound settings."""
+    try:
+        with open(SETTINGS, encoding="utf-8") as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        s = {}
+    s = s if isinstance(s, dict) else {}
+    return {k: s.get(k) if isinstance(s.get(k), bool) else v for k, v in DEFAULTS.items()}
+
+
+def dnd():
+    """Is Plasma's Do not disturb on (notifications inhibited)?"""
+    try:
+        r = subprocess.run(["busctl", "--user", "get-property", "org.freedesktop.Notifications",
+                            "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Inhibited"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=3)
+        return r.returncode == 0 and r.stdout.strip() == "b true"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def one_line(value, limit):
+    return " ".join(str(value or "").split())[:limit]
+
+
+def duration(seconds):
+    seconds = int(seconds)
+    h, m, s = seconds // 3600, seconds % 3600 // 60, seconds % 60
+    if h:
+        return tr("hm").format(h, m)
+    if m:
+        return tr("ms").format(m, s)
+    return tr("s").format(s)
+
+
+def notify(kind, v, seconds, pids):
+    """A notification that goes away after 5 seconds; its button brings the
+    session's window to the front. Runs notify-send in a thread, as --wait
+    blocks until the notification closes."""
+    if not shutil.which("notify-send"):
+        return
+    if kind == "waiting":
+        title = tr("waiting")
+        detail, tool = one_line(v["detail"], 80), one_line(v["tool"], 40)
+        text = ((tool + ": ") if tool else "") + detail if detail else tr("waitingText")
+    else:
+        title = tr("done")
+        text = tr("doneText").format(duration(seconds))
+    project = one_line(v["project"], 60)
+    if project:
+        title += " · " + project
+    # Plasma reads a little HTML in the body: hook text is shown as text.
+    cmd = ["notify-send", "--app-name=Claudito", "--icon=dialog-information" if kind == "done" else "--icon=dialog-question",
+           "--expire-time=5000", "--transient", "--wait", "--action=focus=" + tr("go"), title, html.escape(text)]
+
+    def run():
+        try:
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+            if r.stdout.strip() == "focus":
+                focus.focus(pids)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    threading.Thread(target=run, daemon=True).start()
+
+
+def chime(sound):
+    player = shutil.which("pw-play") or shutil.which("paplay")
+    if player:
+        try:
+            subprocess.Popen([player, os.path.join(DIR, f"sound-{sound}.wav")], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+
+
+def read_state():
+    """The text of state.json, "" if there is none, None if it can't be read now."""
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError):
+        return None
+
+
+def write_view(text):
+    fd, tmp = tempfile.mkstemp(dir=DIR, prefix=".view-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, VIEW)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def trimmed(v, pids):
+    """What Buddy.qml needs of one session."""
+    return {"session": v["session"], "mode": v["mode"], "tool": v["tool"], "detail": v["detail"],
+            "project": v["project"], "resume": v["resume"], "pids": pids(v["pid"])}
+
+
+def build_view(view, views, season, limit, pids, quiet=False):
+    """The text of view.json: the session shown, the other awake ones beside
+    it, its subagents, the summary of its last turn and the plan limit."""
+    others, more = activity.crowd(views or {}, view)
+    out = {**trimmed(view, pids), "season": season,
+           "ts": view["ts"], "turn": view["turn"],
+           "agents": [{k: a[k] for k in ("id", "mode", "detail", "type")} for a in view.get("agents") or []],
+           "stats": view.get("stats") or {},
+           "others": [trimmed(v, pids) for v in others], "more": more,
+           "limit": limit, "quiet": quiet}
+    return json.dumps(out)
+
+
+def only_one(alive):
+    """Waits for the watcher of a shell that is going away. False if this one
+    has to go first."""
+    fd = os.open(os.path.join(DIR, "watch.lock"),
+                 os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    while alive():
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True   # held until this process ends
+        except BlockingIOError:
+            time.sleep(0.2)
+    return False
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+
+    def alive():   # a systemd unit: runs until it is stopped
+        return True
+
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    if not only_one(alive):
+        return
+    tracker = activity.Tracker()
+    notifier = activity.Notifier(time.time())
+    sounds = activity.Chimes(time.time())
+    try:
+        chimes.write_all(DIR)
+    except OSError:
+        traceback.print_exc()
+    lineage = {}   # pid -> its ancestors, which don't change while it runs
+
+    def pids(pid):
+        if not pid:
+            return []
+        if pid not in lineage:
+            if len(lineage) > 64:
+                lineage.clear()
+            lineage[pid] = focus.ancestors(pid)
+        return lineage[pid]
+
+    written, season, season_at, failed = None, "", 0.0, False
+    quiet, quiet_at, conf = False, 0.0, dict(DEFAULTS)
+    try:
+        while alive():
+            now = time.time()
+            try:
+                if abs(now - season_at) >= SEASON_SECONDS:
+                    season, season_at = seasons.current(), now
+                if abs(now - quiet_at) >= QUIET_SECONDS:
+                    conf, quiet_at = settings(), now
+                    quiet = conf["respectQuiet"] and dnd()
+                text = read_state()
+                if text is not None:
+                    view, views = tracker.update(text, activity.read_registry(), now)
+                    told = notifier.update(views, now) if views is not None else []
+                    heard = sounds.update(views, now) if views is not None else []
+                    out = build_view(view, views, season, limits.read(STATUSLINE, now), pids, quiet)
+                    if out != written:
+                        write_view(out)
+                        written = out
+                    if not quiet:
+                        for kind, v, seconds in told:
+                            if conf["notifyWaiting" if kind == "waiting" else "notifyDone"]:
+                                notify(kind, v, seconds, pids(v["pid"]))
+                        if conf["sounds"]:
+                            for sound in heard[:1]:
+                                chime(sound)
+            except Exception:   # a surprise in those files must not stop the polling
+                if not failed:
+                    failed = True
+                    traceback.print_exc()
+            time.sleep(POLL_SECONDS)
+    finally:
+        try:
+            os.unlink(VIEW)   # nobody keeps it up to date any more
+        except OSError:
+            pass
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

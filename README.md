@@ -4,8 +4,7 @@ A little character on your Windows desktop that shows what
 [Claude Code](https://claude.com/claude-code) is doing, with a different hat
 or helmet for each kind of work.
 
-*[Leer en español](README.es.md)* · Using KDE Plasma? The Plasma widgets are
-at [this version](https://github.com/coricogit/claudito/tree/ab9e865): after cloning, run `git checkout ab9e865`.
+*[Leer en español](README.es.md)* · Using KDE Plasma? See [plasma/README.md](plasma/README.md).
 
 | Claude Code is… | Hat | Animation |
 |---|---|---|

@@ -9,11 +9,27 @@ import org.kde.plasma.plasma5support as P5Support
 import org.kde.kirigami as Kirigami
 
 import "../code/strings.js" as S
+import "../code/skins.js" as Skins
+import "../code/mini.js" as Mini
 
-// Claude usage in the panel: plan limits, current Claude Code session, token
-// history and account. Data comes from ~/.local/bin/claudito-usage.
+// Claude usage in the panel: a tiny Claudito that follows what Claude Code is
+// doing (with a "!" while it waits for you), plus the plan limits, the current
+// Claude Code session, token history, activity and account. Data comes from
+// ~/.local/bin/claudito-usage; what Claude is doing, from claudito-watch.
 PlasmoidItem {
   id: root
+
+  ClauditoState { id: claude }
+
+  // Dressed and coloured like the desktop buddy (its settings).
+  readonly property var bs: claude.settings || ({})
+  readonly property string season: bs.season === "none" ? "" : (!bs.season || bs.season === "auto") ? claude.season : bs.season
+  readonly property string seasonHat: bs.wearHat !== false ? season : ""
+  readonly property string seasonOutfit: bs.wearOutfit !== false ? season : ""
+  readonly property var skinColors: Skins.colors(bs.skin || "coral", Skins.hexOf(Kirigami.Theme.highlightColor))
+  readonly property color coral: skinColors.front
+  readonly property var act: usage && usage.activity && typeof usage.activity === "object" ? usage.activity : null
+  property bool connected: true
 
   property var usage: null
   property real now: Date.now() / 1000
@@ -25,16 +41,39 @@ PlasmoidItem {
   readonly property var limits: live ? live.limits || {} : {}
   readonly property var five: limits.five_hour || null
   readonly property var week: limits.seven_day || null
-  readonly property real fivePct: five && typeof five.percent === "number" ? five.percent : -1
-  readonly property real weekPct: week && typeof week.percent === "number" ? week.percent : -1
+  // A window that has reset since Claude Code last reported counts as empty.
+  function limitPct(lim) {
+    if (!lim || typeof lim.percent !== "number") return -1
+    return typeof lim.resetsAt === "number" && lim.resetsAt <= now ? 0 : lim.percent
+  }
+  readonly property real fivePct: limitPct(five)
+  readonly property real weekPct: limitPct(week)
+  readonly property bool strained: fivePct >= 80 || weekPct >= 80
   readonly property bool liveActive: !!(live && live.updated && now - live.updated < 120)
 
   Plasmoid.icon: "office-chart-bar"
   toolTipMainText: S.t("title")
-  toolTipSubText: S.t("tooltip").arg(pctText(fivePct)).arg(pctText(weekPct))
+  toolTipSubText: S.t("tooltip").arg(limitText(five)).arg(limitText(week)) + "\n" + claude.label
 
   // ---------- Formatting ----------
   function pctText(v) { return v < 0 ? S.t("unknown") : Math.round(v) + " %" }
+
+  // The percent with the time it resets, or the day too if it isn't within one.
+  function limitText(lim) {
+    var pct = pctText(limitPct(lim))
+    if (!lim || typeof lim.resetsAt !== "number" || lim.resetsAt <= now) return pct
+    var fmt = lim.resetsAt - now < 86400 ? "HH:mm" : "ddd HH:mm"
+    return pct + " (" + new Date(lim.resetsAt * 1000).toLocaleString(Qt.locale(), fmt) + ")"
+  }
+
+  // " · 37/100" on an achievement not reached yet.
+  function progress(a) {
+    var value = Math.max(0, Number(a.value) || 0), goal = Math.max(0, Number(a.goal) || 0)
+    if (a.id === "nightOwl") return ""
+    if (a.id === "marathon") return " · " + fmtDuration(value)
+    if (a.id === "million") return " · " + fmtTokens(value)
+    return " · " + Math.floor(value).toLocaleString(Qt.locale(), "f", 0) + "/" + goal.toLocaleString(Qt.locale(), "f", 0)
+  }
 
   function fmtTokens(n) {
     n = n || 0
@@ -48,10 +87,10 @@ PlasmoidItem {
   function fmtDuration(sec) {
     sec = Math.max(0, Math.round(sec))
     var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60)
-    if (d > 0) return d + " d " + h + " h"
-    if (h > 0) return h + " h " + m + " min"
-    if (m > 0) return m + " min"
-    return sec + " s"
+    if (d > 0) return S.t("dur.dh").arg(d).arg(h)
+    if (h > 0) return S.t("dur.hm").arg(h).arg(m)
+    if (m > 0) return S.t("dur.m").arg(m)
+    return S.t("dur.s").arg(sec)
   }
 
   function resetText(lim) {
@@ -76,7 +115,15 @@ PlasmoidItem {
     return Kirigami.Theme.positiveTextColor
   }
 
-  readonly property string mood: fivePct < 0 ? "sleep" : fivePct >= 80 ? "worried" : fivePct >= 50 ? "focus" : "happy"
+  // Its face follows Claude: asleep, focused while it works, happy when it
+  // finishes, worried when something failed, it waits, or little is left.
+  readonly property string mood: {
+    if (claude.mode === "waiting" || claude.mode === "oops") return "worried"
+    if (claude.mode === "sleep") return "sleep"
+    if (strained) return "worried"
+    if (claude.busy) return "focus"
+    return fivePct >= 50 ? "focus" : "happy"
+  }
 
   // ---------- Data ----------
   P5Support.DataSource {
@@ -93,7 +140,26 @@ PlasmoidItem {
   function refresh() {
     reader.disconnectSource(reader.cmd)
     reader.connectSource(reader.cmd)
+    checker.disconnectSource(checker.cmd)
+    checker.connectSource(checker.cmd)
   }
+
+  // Is Claude Code hooked up? claudito-setup --check exits 0 when it is.
+  P5Support.DataSource {
+    id: checker
+    engine: "executable"
+    interval: 60000
+    readonly property string cmd: "\"$HOME/.local/bin/claudito-setup\" --check"
+    connectedSources: [cmd]
+    onNewData: function(source, d) { root.connected = d["exit code"] === 0 }
+  }
+  P5Support.DataSource {
+    id: connector
+    engine: "executable"
+    connectedSources: []
+    onNewData: function(source, d) { disconnectSource(source); root.refresh() }
+  }
+  function connectClaude() { connector.connectSource("\"$HOME/.local/bin/claudito-setup\" #" + Date.now()) }
 
   Timer {
     interval: 1000; running: root.expanded; repeat: true
@@ -118,10 +184,32 @@ PlasmoidItem {
       anchors.fill: parent
       spacing: Kirigami.Units.smallSpacing
 
-      MiniClaudito {
+      Item {
         Layout.fillHeight: true
-        Layout.preferredWidth: height * 16 / 14
-        mood: root.mood
+        Layout.preferredWidth: mini.width
+        MiniClaudito {
+          id: mini
+          readonly property real k: Math.max(1, Math.floor(parent.height / gh))
+          width: 16 * k
+          height: gh * k
+          anchors.verticalCenter: parent.verticalCenter
+          anchors.verticalCenterOffset: claude.busy && hop.on ? -k : 0
+          mood: root.mood
+          badge: claude.mode === "waiting"
+          clothes: Mini.clothes(root.seasonHat, root.seasonOutfit)
+          headRoom: root.seasonHat ? 3 : 0
+          colors: root.skinColors
+        }
+        // A one-pixel hop while Claude Code is working.
+        Timer {
+          id: hop
+          property bool on: false
+          interval: 260
+          repeat: true
+          running: claude.busy
+          onTriggered: on = !on
+          onRunningChanged: if (!running) on = false
+        }
       }
       PlasmaComponents.Label {
         visible: root.fivePct >= 0
@@ -145,9 +233,14 @@ PlasmoidItem {
         spacing: Kirigami.Units.largeSpacing
 
         MiniClaudito {
+          id: heroMini
           Layout.preferredWidth: Kirigami.Units.iconSizes.large
-          Layout.preferredHeight: Kirigami.Units.iconSizes.large * 14 / 16
+          Layout.preferredHeight: Kirigami.Units.iconSizes.large * gh / 16
           mood: root.mood
+          badge: claude.mode === "waiting"
+          clothes: Mini.clothes(root.seasonHat, root.seasonOutfit)
+          headRoom: root.seasonHat ? 3 : 0
+          colors: root.skinColors
         }
 
         ColumnLayout {
@@ -171,6 +264,13 @@ PlasmoidItem {
               onClicked: root.showEmail = !root.showEmail
             }
             PlasmaComponents.ToolTip { text: S.t("showEmail") }
+          }
+          PlasmaComponents.Label {
+            text: claude.label + (claude.project && claude.mode !== "sleep" ? " · " + claude.project : "")
+            font: Kirigami.Theme.smallFont
+            color: claude.mode === "waiting" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+            Layout.fillWidth: true
+            elide: Text.ElideRight
           }
           PlasmaComponents.Label {
             visible: !!root.account.loginExpiresAt
@@ -197,6 +297,30 @@ PlasmoidItem {
       ColumnLayout {
         width: scroll.availableWidth
         spacing: Kirigami.Units.largeSpacing
+
+        // ---------- Not connected to Claude Code yet ----------
+        Kirigami.InlineMessage {
+          Layout.fillWidth: true
+          Layout.margins: Kirigami.Units.largeSpacing
+          visible: !root.connected
+          type: Kirigami.MessageType.Warning
+          text: S.t("connect.text")
+          actions: [
+            Kirigami.Action {
+              text: S.t("connect.button")
+              icon.name: "network-connect"
+              onTriggered: root.connectClaude()
+            }
+          ]
+        }
+        Kirigami.InlineMessage {
+          Layout.fillWidth: true
+          Layout.leftMargin: Kirigami.Units.largeSpacing
+          Layout.rightMargin: Kirigami.Units.largeSpacing
+          visible: !claude.watching
+          type: Kirigami.MessageType.Information
+          text: S.t("watch.off")
+        }
 
         // ---------- Limits ----------
         Section { title: S.t("limits") }
@@ -386,6 +510,122 @@ PlasmoidItem {
         }
         ShareList { rows: root.usage && root.usage.models ? root.usage.models : []; isModel: true }
 
+        // ---------- Activity: calendar, streak, achievements ----------
+        Section { visible: !!root.act; title: S.t("activity") }
+
+        RowLayout {
+          visible: !!root.act
+          Layout.fillWidth: true
+          Layout.leftMargin: Kirigami.Units.largeSpacing
+          Layout.rightMargin: Kirigami.Units.largeSpacing
+          readonly property int streak: root.act ? Math.max(0, Math.floor(Number(root.act.streak) || 0)) : 0
+          readonly property int best: root.act ? Math.max(0, Math.floor(Number(root.act.best) || 0)) : 0
+          PlasmaComponents.Label {
+            text: parent.streak > 0 ? S.tn("streak", parent.streak).arg(parent.streak) : S.t("streakNone")
+            font.bold: parent.streak > 0
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+          }
+          PlasmaComponents.Label {
+            visible: parent.best > 0
+            text: S.t("bestStreak").arg(parent.best)
+            font: Kirigami.Theme.smallFont
+            opacity: 0.65
+          }
+        }
+
+        PlasmaComponents.Label {
+          visible: !!root.act
+          text: S.t("calendar")
+          font: Kirigami.Theme.smallFont
+          opacity: 0.7
+          Layout.leftMargin: Kirigami.Units.largeSpacing
+        }
+
+        Item {
+          id: calendar
+          visible: !!root.act
+          readonly property var days: root.act && Array.isArray(root.act.calendar) ? root.act.calendar.slice(-140) : []
+          // Rows are weekdays, Monday on top; the first column may start mid-week.
+          readonly property int offset: days.length ? (new Date(String(days[0].day) + "T12:00:00").getDay() + 6) % 7 : 0
+          readonly property int columns: Math.max(1, Math.ceil((offset + days.length) / 7))
+          readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return Number(d.out) || 0 })))
+          readonly property int gap: 2
+          readonly property int cell: Math.max(4, Math.floor((width - gap * (columns - 1)) / columns))
+          Layout.fillWidth: true
+          Layout.leftMargin: Kirigami.Units.largeSpacing
+          Layout.rightMargin: Kirigami.Units.largeSpacing
+          Layout.preferredHeight: 7 * cell + 6 * gap
+
+          function level(out) {
+            out = Number(out) || 0
+            if (out <= 0) return 0
+            return Math.min(4, 1 + Math.floor(3 * Math.sqrt(out / maxOut)))
+          }
+
+          Repeater {
+            model: calendar.days
+            Rectangle {
+              required property var modelData
+              required property int index
+              readonly property int pos: index + calendar.offset
+              readonly property int lvl: calendar.level(modelData.out)
+              x: Math.floor(pos / 7) * (calendar.cell + calendar.gap)
+              y: pos % 7 * (calendar.cell + calendar.gap)
+              width: calendar.cell
+              height: calendar.cell
+              radius: 2
+              color: lvl === 0 ? Qt.alpha(Kirigami.Theme.textColor, 0.1) : Qt.alpha(root.coral, [0, 0.3, 0.55, 0.8, 1][lvl])
+              border.width: index === calendar.days.length - 1 ? 1 : 0
+              border.color: Kirigami.Theme.textColor
+              MouseArea { id: dayMouse; anchors.fill: parent; hoverEnabled: true }
+              PlasmaComponents.ToolTip {
+                visible: dayMouse.containsMouse
+                text: S.t("dayTip")
+                  .arg(new Date(String(modelData.day) + "T12:00:00").toLocaleDateString(Qt.locale(), "ddd d MMM"))
+                  .arg(root.fmtTokens(Number(modelData.out) || 0))
+              }
+            }
+          }
+        }
+
+        Flow {
+          visible: !!root.act
+          Layout.fillWidth: true
+          Layout.leftMargin: Kirigami.Units.largeSpacing
+          Layout.rightMargin: Kirigami.Units.largeSpacing
+          spacing: Kirigami.Units.smallSpacing
+          Repeater {
+            model: root.act && Array.isArray(root.act.achievements) ? root.act.achievements.slice(0, 10) : []
+            Rectangle {
+              id: badge
+              required property var modelData
+              readonly property bool got: modelData.got === true
+              readonly property string achId: ["streak7", "million", "sessions100", "nightOwl", "marathon"].indexOf(modelData.id) >= 0 ? modelData.id : ""
+              visible: achId !== ""
+              width: badgeText.implicitWidth + Kirigami.Units.largeSpacing * 2
+              height: badgeText.implicitHeight + Kirigami.Units.smallSpacing * 2
+              radius: 4
+              color: got ? Qt.alpha(root.coral, 0.22) : "transparent"
+              border.width: got ? 0 : 1
+              border.color: Qt.alpha(Kirigami.Theme.textColor, 0.25)
+              PlasmaComponents.Label {
+                id: badgeText
+                anchors.centerIn: parent
+                text: (badge.got ? "★ " : "") + S.t("ach." + badge.achId) + (badge.got ? "" : root.progress(badge.modelData))
+                font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+                font.bold: badge.got
+                opacity: badge.got ? 1 : 0.6
+              }
+              MouseArea { id: badgeMouse; anchors.fill: parent; hoverEnabled: true }
+              PlasmaComponents.ToolTip {
+                visible: badgeMouse.containsMouse && badge.achId === "nightOwl"
+                text: S.t("ach.nightOwlTip")
+              }
+            }
+          }
+        }
+
         PlasmaComponents.Button {
           Layout.alignment: Qt.AlignHCenter
           Layout.topMargin: Kirigami.Units.smallSpacing
@@ -507,7 +747,7 @@ PlasmoidItem {
             width: parent.width * modelData.out / parent.parent.parent.total
             height: parent.height
             radius: 2
-            color: "#EE7E55"
+            color: root.coral
           }
         }
       }
