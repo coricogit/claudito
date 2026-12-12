@@ -122,7 +122,8 @@ accent colour. The tray icon and the usage panel follow it.
 asleep, focused while it works, happy when it's done, worried when something
 fails. An orange **!** appears when Claude Code is waiting for you. Hover it to
 see what Claude is doing, how many tokens it has written today and how much of
-your plan's 5-hour and weekly limits is used. From 80 % it looks worried.
+your plan's 5-hour and weekly limits is used, and, when the 5-hour window would
+run out before it resets, at what time. From 80 % it looks worried.
 
 - **click**: the usage panel
 - **middle-click**: show or hide the buddy
@@ -179,29 +180,38 @@ Other system tray icons*.
 
 ## Usage panel
 
-Click the tray icon for:
+Click the tray icon. On top, the buddy, your plan and what Claude is doing;
+then two tabs (keys **1** and **2**; **Esc** closes it).
 
-- your plan and account (email hidden until you click it)
-- plan limits: 5-hour window and week, with when each one resets. Under the
-  5-hour window, when you'd reach 100 % at the pace of the last half hour;
-  under the week, a mark where an even pace to the reset would be, how many
-  points over or under it you are and the percent a day left to spend
+**Now**:
+
+- a card for each plan limit, 5-hour window and week, side by side: a ring
+  with the percent, when it resets and one line on how it's going. For the
+  5-hour window, when you'd reach 100 % at the pace of the last half hour; for
+  the week, how many points over or under an even pace to the reset you are,
+  with a tick on the ring where that pace would be (hover the line for the
+  percent a day left). The card turns red when it needs a look
+- the current Claude Code session: name, model and project, context used, time
+  with lines added and removed, and the API-equivalent cost
+- your account (email hidden until you click it)
+
+**Activity** (with both limits in one ring at the top):
+
 - **today with Claude**: how long it has been at work, as a timeline coloured
   by what it did (editing, terminal, reading, web…), counting sessions that run
   side by side once. It is rebuilt from the session histories, so it also covers
   the time before Claudito was opened
 - tokens written/read, replies and sessions for today, 7 and 30 days
-- a 14-day chart (from the first day there is data for) and the projects and
-  models you use most
+- a 14-day chart (from the first day there is data for; until there are 14,
+  its title says how many it has) and the projects and models you use most
 - a calendar of your activity over the last 20 weeks, your streak of days in a
   row and a few achievements (a week in a row, 1 M tokens, 100 sessions, night
   owl, 3-hour marathon), counted over all your transcripts
-- a button to open your usage page on claude.ai
 
-It closes when you click elsewhere. Everything comes from files Claude Code
+And on both, a button to open your usage page on claude.ai. It closes when you click elsewhere. Everything comes from files Claude Code
 keeps on your computer (`~/.claude.json` and the session histories in
-`~/.claude\projects`); none of it is sent anywhere. Plan limits come from Claude
-Code's status line, which the terminal runs and the Code tab of the Claude
+`~/.claude\projects`); none of it is sent anywhere. Plan limits and the session come from
+Claude Code's status line, which the terminal runs and the Code tab of the Claude
 desktop app doesn't: they show once a terminal session has reported them.
 
 ## How it works

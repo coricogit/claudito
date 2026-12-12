@@ -129,7 +129,8 @@ Claude: dormido, concentrado mientras trabaja, contento cuando termina y
 preocupado si algo falla. Le sale un **!** naranja cuando Claude Code te está
 esperando. Pasa el ratón por encima para ver qué hace Claude, cuántos tokens
 ha escrito hoy y cuánto llevas usado de los límites de 5 horas y semanal de tu
-plan. A partir del 80 % pone cara de agobio.
+plan y, cuando la ventana de 5 horas se agotaría antes de reiniciarse, a qué
+hora. A partir del 80 % pone cara de agobio.
 
 - **clic**: el panel de uso
 - **clic central**: mostrar u ocultar el muñeco
@@ -186,29 +187,39 @@ de tareas > Otros iconos de la bandeja del sistema*.
 
 ## Panel de uso
 
-Haz clic en el icono de la bandeja para ver:
+Haz clic en el icono de la bandeja. Arriba, el muñeco, tu plan y lo que está
+haciendo Claude; debajo, dos pestañas (teclas **1** y **2**; **Esc** lo cierra).
 
-- tu plan y tu cuenta (el correo, oculto hasta que haces clic)
-- los límites del plan: ventana de 5 horas y semana, y cuándo se reinician.
-  Bajo la de 5 horas, a qué hora llegarías al 100 % al ritmo de la última media
-  hora; bajo la semana, una marca donde estarías con un ritmo parejo hasta el
-  reinicio, cuántos puntos vas por encima o por debajo y el % por día que te queda
+**Ahora**:
+
+- una tarjeta por cada límite del plan, ventana de 5 horas y semana, una al
+  lado de otra: un anillo con el porcentaje, cuándo se reinicia y una línea de
+  cómo va. En la de 5 horas, a qué hora llegarías al 100 % al ritmo de la última
+  media hora; en la semana, cuántos puntos vas por encima o por debajo de un
+  ritmo parejo hasta el reinicio, con una marca en el anillo donde estarías a
+  ese ritmo (pasa el ratón por la línea para ver el % por día que te queda). La
+  tarjeta se pone roja cuando conviene mirarla
+- la sesión actual de Claude Code: nombre, modelo y proyecto, contexto usado,
+  tiempo con líneas añadidas y quitadas, y el coste equivalente en API
+- tu cuenta (el correo, oculto hasta que haces clic)
+
+**Actividad** (con los dos límites en un solo anillo arriba):
+
 - **hoy con Claude**: cuánto tiempo ha trabajado, en una línea de tiempo con el
   color de lo que hizo (editar, terminal, leer, web…), contando una sola vez las
   sesiones que van a la vez. Sale de los historiales de sesión, así que cuenta
   también el tiempo de antes de abrir Claudito
 - tokens escritos y leídos, respuestas y sesiones de hoy, 7 y 30 días
-- una gráfica de 14 días (desde el primer día con datos) y los proyectos y
-  modelos que más usas
+- una gráfica de 14 días (desde el primer día con datos; hasta tener 14, el
+  título dice cuántos lleva) y los proyectos y modelos que más usas
 - un calendario de actividad de las últimas 20 semanas, tu racha de días
   seguidos y unos logros (una semana seguida, 1 M de tokens, 100 sesiones,
   noctámbulo, maratón de 3 horas), calculados con todos tus historiales
-- un botón para abrir tu página de uso en claude.ai
 
-Se cierra al hacer clic fuera. Todo sale de archivos que Claude Code guarda en
+Y en las dos, un botón para abrir tu página de uso en claude.ai. Se cierra al hacer clic fuera. Todo sale de archivos que Claude Code guarda en
 tu ordenador (`~/.claude.json` y los historiales de sesión de
-`~/.claude\projects`); no se envía nada de eso a ningún sitio. Los límites del plan
-llegan por la línea de estado de Claude Code, que se ejecuta en la terminal
+`~/.claude\projects`); no se envía nada de eso a ningún sitio. Los límites del plan y
+la sesión llegan por la línea de estado de Claude Code, que se ejecuta en la terminal
 pero no en la pestaña Code de la aplicación de escritorio de Claude: aparecen
 cuando una sesión de terminal los comunica.
 

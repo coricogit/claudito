@@ -89,6 +89,7 @@ TEXT = {
         "quit": "Quit",
         "tipToday": "Today: {out} tokens written",
         "tipLimits": "Plan: {limits}",
+        "tipForecast": "At this pace: 100 % at {at}",
         "already": "Claudito is already running (look in the tray).",
     },
     "es": {
@@ -131,6 +132,7 @@ TEXT = {
         "quit": "Salir",
         "tipToday": "Hoy: {out} tokens escritos",
         "tipLimits": "Plan: {limits}",
+        "tipForecast": "A este ritmo: 100 % a las {at}",
         "already": "Claudito ya está abierto (búscalo en la bandeja).",
     },
 }
@@ -394,6 +396,9 @@ class Backend(QObject):
         self._usage_timer.setInterval(5000 if fast else 30000)
         if fast:
             self.refreshUsage()
+
+    def usage_data(self):
+        return self._usage_data
 
     def tokens_today(self):
         today = (self._usage_data.get("periods") or {}).get("today") or {}
@@ -1207,6 +1212,10 @@ class Claudito(QObject):
             lines.append(tr("tipToday").format(out=text))
         if rows:
             lines.append(tr("tipLimits").format(limits=limits.text(rows, reset_time)))
+        # Like the Omarchy bar: when the 5-hour window runs out before it resets.
+        forecast = limits.running_out(self.backend.usage_data(), time.time())
+        if forecast:
+            lines.append(tr("tipForecast").format(at=reset_time(forecast["at"])))
         self.tray.setToolTip(limits.fit(lines))
 
 
