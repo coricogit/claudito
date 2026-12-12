@@ -31,6 +31,13 @@ var STRINGS = {
     summaryFile: "+%1 −%2 · 1 file",
     summaryCmds: "%1 commands · %2 errors",
     agents: "%1 subagents",
+    askBuild: "Wants to edit",
+    askTerminal: "Wants to run",
+    askSearch: "Wants to read",
+    askExplore: "Wants to go to the web",
+    askLead: "Wants to start an agent",
+    askCreate: "Wants to create",
+    askTool: "Wants to use %1",
     sleep: "Zzz…"
   },
   es: {
@@ -63,6 +70,13 @@ var STRINGS = {
     summaryFile: "+%1 −%2 · 1 archivo",
     summaryCmds: "%1 comandos · %2 errores",
     agents: "%1 subagentes",
+    askBuild: "Quiere editar",
+    askTerminal: "Quiere ejecutar",
+    askSearch: "Quiere leer",
+    askExplore: "Quiere ir a la web",
+    askLead: "Quiere lanzar un agente",
+    askCreate: "Quiere crear",
+    askTool: "Quiere usar %1",
     sleep: "Zzz…"
   }
 }

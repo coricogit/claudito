@@ -36,6 +36,7 @@ from PySide6.QtQuick import QQuickWindow, QSGRendererInterface  # noqa: E402
 from PySide6.QtQuickControls2 import QQuickStyle  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon  # noqa: E402
 
+import insights  # noqa: E402
 import install  # noqa: E402  (autostart helpers)
 import limits  # noqa: E402
 import seasons  # noqa: E402
@@ -54,6 +55,13 @@ TEXT = {
         "small": "Small", "medium": "Medium", "large": "Large",
         "onTop": "Always on top",
         "hideFull": "Hide behind full-screen apps",
+        "hideGames": "Hide in games (also windowed)",
+        "notifyLimit": "Before reaching the limit",
+        "toastLimit": "Close to Claude's 5-hour limit",
+        "toastLimitPace": "At this pace you'll reach it at {at}, before it resets at {resets}.",
+        "toastLimitPct": "{pct} % used. It resets at {resets}.",
+        "toastWeek": "The week is going fast",
+        "toastWeekText": "{pct} % used, {ahead} points over an even pace. To last until {resets}: about {per_day} % a day.",
         "notify": "Notifications",
         "notifyWaiting": "When Claude needs you",
         "notifyDone": "When a long task ends",
@@ -89,6 +97,13 @@ TEXT = {
         "small": "Pequeño", "medium": "Mediano", "large": "Grande",
         "onTop": "Siempre encima",
         "hideFull": "Ocultar con apps a pantalla completa",
+        "hideGames": "Ocultar en juegos (también en ventana)",
+        "notifyLimit": "Antes de llegar al límite",
+        "toastLimit": "Te acercas al límite de 5 horas de Claude",
+        "toastLimitPace": "A este ritmo llegarás a las {at}, antes de que se reinicie a las {resets}.",
+        "toastLimitPct": "{pct} % usado. Se reinicia a las {resets}.",
+        "toastWeek": "La semana va rápida",
+        "toastWeekText": "Llevas {pct} %, {ahead} puntos por encima de un ritmo parejo. Para llegar al {resets}: unos {per_day} % por día.",
         "notify": "Avisos",
         "notifyWaiting": "Cuando Claude te necesite",
         "notifyDone": "Al terminar una tarea larga",
@@ -168,6 +183,7 @@ class Backend(QObject):
     limitChanged = Signal()
     skinChanged = Signal()
     chime = Signal(str)            # "waiting" or "done"
+    limitWarning = Signal(str, object)   # "limit" or "week", insights' notice
     focusRequested = Signal(str)   # a session id
     dragStarted = Signal()
     _usageReady = Signal(str)
@@ -190,6 +206,15 @@ class Backend(QObject):
         self._worker = None
         self._fast = False
         self._poll_failed = False
+        # The 5-hour history for the forecast, and today's stretches of work.
+        self._samples_path = os.path.join(compat.data_dir(), "limits.json")
+        self._day_path = os.path.join(compat.data_dir(), "today.json")
+        self._samples = self._read_json(self._samples_path, [])
+        self._day = self._read_json(self._day_path, None)
+        if isinstance(self._day, dict):
+            self._day["open"] = {}   # whatever ran when Claudito closed is over
+        self._day_saved = 0.0
+        self._day_dirty = False
 
         self._usageReady.connect(self._set_usage)
         self.refresh_skin()
@@ -206,6 +231,40 @@ class Backend(QObject):
         self._usage_timer = QTimer(self, interval=30000, timeout=self.refreshUsage)
         self._usage_timer.start()
         QTimer.singleShot(0, self.refreshUsage)
+
+    @staticmethod
+    def _read_json(path, default):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return default
+
+    @staticmethod
+    def _write_json(path, data):
+        try:
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+
+    def _track_day(self, views, now):
+        """Today's timeline: every session's stretch of work, saved now and then."""
+        was_open = bool(self._day and self._day.get("open"))
+        self._day = insights.track_all(self._day, now, {sid: {"mode": v.get("mode"), "project": v.get("project")}
+                                                        for sid, v in views.items()})
+        # Something to save while a stretch runs, and once more when the last one stops.
+        if self._day.get("open") or was_open:
+            self._day_dirty = True
+        if self._day_dirty and now - self._day_saved >= 20:
+            self._write_json(self._day_path, self._day)
+            self._day_saved, self._day_dirty = now, False
+
+    def save_day(self):
+        if self._day is not None:
+            self._write_json(self._day_path, self._day)
 
     # ----- what Claude is doing (state.json, written by the hook) -----
     def _poll_state(self):
@@ -231,6 +290,10 @@ class Backend(QObject):
             self.viewChanged.emit()
         if views is not None:
             self._views = views
+            try:
+                self._track_day(views, now)
+            except Exception:
+                log_error("day failed")
             others, more = activity.crowd(views, view)
             crowd = json.dumps({"others": others, "more": more})
             if crowd != self._crowd:
@@ -284,11 +347,29 @@ class Backend(QObject):
             log_error("usage failed")
 
     def _set_usage(self, text):
-        self._usage = text
         try:
-            self._usage_data = json.loads(text)
+            data = json.loads(text)
         except ValueError:
-            self._usage_data = {}
+            data = {}
+        now = time.time()
+        try:
+            # What Omarchy's panel shows too: the forecast of the 5-hour limit,
+            # the week's pace, today's timeline; and the notices before the limit.
+            before = list(self._samples) if isinstance(self._samples, list) else []
+            data, self._samples = limits.annotate(data, self._samples, now)
+            if self._samples != before:
+                self._write_json(self._samples_path, self._samples)
+            data["today"] = insights.summary(self._day, now)
+            warned_five = self.settings.value("limitWarned", 0.0, type=float)
+            warned_week = self.settings.value("weekWarned", 0.0, type=float)
+            for kind, notice in limits.warnings(data, self._samples, now, warned_five, warned_week):
+                self.settings.setValue("limitWarned" if kind == "limit" else "weekWarned", float(notice["resetsAt"]))
+                self.limitWarning.emit(kind, notice)
+            text = json.dumps(data)
+        except Exception:
+            log_error("insights failed")
+        self._usage = text
+        self._usage_data = data
         self.usageChanged.emit()
 
     def _get_usage(self):
@@ -751,6 +832,8 @@ class Claudito(QObject):
         self._toast_session = ""
         self.tray.messageClicked.connect(lambda: self._focus(self._toast_session))
         self.backend.notify.connect(self._notify)
+        self.backend.limitWarning.connect(self._notify_limit)
+        app.aboutToQuit.connect(self.backend.save_day)
         self.backend.focusRequested.connect(self._focus)
         self._sounds = chimes.Chimes(compat.data_dir())
         self.backend.chime.connect(self._chime)
@@ -814,8 +897,8 @@ class Claudito(QObject):
         self.show_action.setChecked(on)
 
     def _check_fullscreen(self):
-        covered = (self._flag("hideFull") and self._flag("visible")
-                   and self._fullscreen.covered(int(self.buddy.winId())))
+        covered = (self._flag("visible")
+                   and self._fullscreen.covered(int(self.buddy.winId()), self._flag("hideFull"), self._flag("hideGames")))
         if covered != self._covered:
             self._covered = covered
             self._apply_visible()
@@ -851,6 +934,10 @@ class Claudito(QObject):
 
     def set_hide_full(self, on):
         self.settings.setValue("hideFull", on)
+        self._check_fullscreen()
+
+    def set_hide_games(self, on):
+        self.settings.setValue("hideGames", on)
         self._check_fullscreen()
 
     def set_size(self, key):
@@ -974,7 +1061,7 @@ class Claudito(QObject):
         menu.addAction(on_top)
 
         notify_menu = menu.addMenu(tr("notify"))
-        for key in ("notifyWaiting", "notifyDone"):
+        for key in ("notifyWaiting", "notifyDone", "notifyLimit"):
             a = QAction(tr(key), notify_menu, checkable=True)
             a.setChecked(self._flag(key))
             a.toggled.connect(lambda on, k=key: self.settings.setValue(k, on))
@@ -990,6 +1077,11 @@ class Claudito(QObject):
             hide_full.setChecked(self._flag("hideFull"))
             hide_full.toggled.connect(self.set_hide_full)
             menu.addAction(hide_full)
+
+            hide_games = QAction(tr("hideGames"), menu, checkable=True)
+            hide_games.setChecked(self._flag("hideGames"))
+            hide_games.toggled.connect(self.set_hide_games)
+            menu.addAction(hide_games)
 
             quiet = QAction(tr("respectQuiet"), menu, checkable=True)
             quiet.setChecked(self.settings.value("respectQuiet", True, type=bool))
@@ -1048,6 +1140,20 @@ class Claudito(QObject):
             title += " · " + view["project"]
         mood = "worried" if kind == "waiting" else "happy"
         self._toast(title, text, self._icon(mood, waiting=kind == "waiting", size=64))
+
+    def _notify_limit(self, kind, n):
+        if not self._flag("notifyLimit") or self._quiet_now:
+            return
+        if kind == "limit":
+            resets = reset_time(n["resetsAt"])
+            text = (tr("toastLimitPace").format(at=reset_time(n["at"]), resets=resets) if n.get("at")
+                    else tr("toastLimitPct").format(pct=round(n["pct"]), resets=resets))
+            self._toast(tr("toastLimit"), text, self._icon("worried", size=64))
+        else:
+            when = reset_time(n["resetsAt"])
+            self._toast(tr("toastWeek"), tr("toastWeekText").format(
+                pct=round(n["pct"]), ahead=round(n["ahead"]), resets=when, per_day=round(n["perDay"])),
+                self._icon("worried", size=64))
 
     def _toast(self, title, text, icon):
         self.tray.showMessage(title, text, icon, TOAST_MS)

@@ -57,13 +57,25 @@ Window {
     case "create": return d ? S.t("create").arg(d) : S.t("createPlain")
     case "work": return t ? S.t("work").arg(t) : S.t("workPlain")
     case "compact": return S.t("compact")
-    case "waiting": return S.t("waiting")
+    case "waiting": return waitingLabel(t, d)
     case "oops": return S.t("oops")
     case "done": return S.t("done")
     case "idle": return S.t("idle")
     default: return S.t("sleep")
     }
   }
+
+  // While it waits for a permission: what it wants to do ("Wants to run"),
+  // from the mode of what it goes back to; the plain "Waiting for you!" otherwise.
+  function waitingLabel(t, d) {
+    if (!d || !t) return S.t("waiting")
+    var r = view.resume || ""
+    var kinds = { build: "askBuild", terminal: "askTerminal", search: "askSearch", explore: "askExplore",
+                  lead: "askLead", create: "askCreate" }
+    return kinds[r] ? S.t(kinds[r]) : S.t("askTool").arg(t)
+  }
+  // The command, file or search it asks for, shown under the label while it waits.
+  readonly property string waitingDetail: mode === "waiting" && tool !== "" ? detail : ""
 
   function shortTime(sec) {
     sec = Math.max(0, Math.round(sec))
@@ -90,7 +102,8 @@ Window {
       if (stats.cmds > 0 || stats.errs > 0) out.push(S.t("summaryCmds").arg(stats.cmds || 0).arg(stats.errs || 0))
       return out
     }
-    if (!project || mode === "sleep") return []
+    // While it shows what it asks for there's no room for more (the toast says the project).
+    if (!project || mode === "sleep" || waitingDetail !== "") return []
     return [agents.length > 1 ? project + " · " + S.t("agents").arg(agents.length) : project]
   }
 
@@ -292,7 +305,8 @@ Window {
     readonly property color ink: win.summary ? "#24170E" : "#1A1A1A"
     readonly property color text: win.summary ? "#FFE8C2" : "#1A1A1A"
     readonly property bool tail: !win.summary
-    width: Math.min(win.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.implicitWidth) + 22)
+    width: Math.min(win.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.implicitWidth,
+                                            win.waitingDetail !== "" ? askMetrics.advanceWidth + 14 : 0) + 22)
     height: bubbleCol.implicitHeight + 12
     x: win.mainCenterX - width / 2
     y: win.topArea - height - 7
@@ -324,6 +338,7 @@ Window {
       id: bubbleCol
       anchors.centerIn: parent
       width: parent.width - 20
+      spacing: 3
       Text {
         id: bubbleLabel
         width: parent.width
@@ -333,6 +348,27 @@ Window {
         font.pixelSize: 12
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideMiddle
+      }
+      // While it waits for a permission: the command or file it asks for.
+      TextMetrics { id: askMetrics; font: bubbleAsk.font; text: win.waitingDetail }
+      Rectangle {
+        id: bubbleAskBox
+        visible: win.waitingDetail !== "" && !win.summary
+        width: parent.width
+        height: visible ? bubbleAsk.implicitHeight + 8 : 0
+        color: "#1E1B19"
+        Text {
+          id: bubbleAsk
+          anchors.centerIn: parent
+          width: parent.width - 12
+          textFormat: Text.PlainText
+          text: win.waitingDetail
+          color: "#F2D58E"
+          font.family: "Consolas"
+          font.pixelSize: 11
+          horizontalAlignment: Text.AlignHCenter
+          elide: Text.ElideMiddle
+        }
       }
       Text {
         id: bubbleSub

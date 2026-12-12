@@ -124,6 +124,27 @@ Window {
   }
 
   function levelColor(v) { return v >= 80 ? bad : v >= 50 ? warn : good }
+  function clock(ts) { return new Date(ts * 1000).toLocaleTimeString(Qt.locale(), "HH:mm") }
+
+  // What Omarchy's panel says under each limit: when the 5-hour pace reaches
+  // 100 %, and how the week goes against an even pace to its reset.
+  readonly property var forecast: five && five.forecast ? five.forecast : null
+  readonly property string forecastText: forecast
+    ? (forecast.beforeReset ? S.t("forecastBefore") : S.t("forecastAfter")).arg(clock(forecast.at)) : ""
+  readonly property var pace: week && week.pace ? week.pace : null
+  readonly property string paceText: {
+    if (!pace) return ""
+    var a = Math.round(pace.ahead)
+    var how = Math.abs(a) < 3 ? S.t("paceEven") : a > 0 ? S.t("paceOver").arg(a) : S.t("paceUnder").arg(-a)
+    return S.t("pacePerDay").arg(Math.round(pace.perDay)) + " · " + how
+  }
+
+  // Today's stretches of work, as claudito.pyw tracks them (insights.summary).
+  readonly property var today: usage && usage.today ? usage.today : ({ spans: [], totals: {}, seconds: 0 })
+  readonly property var modeColors: ({ build: "#F08C00", terminal: "#5C7CFA", search: "#20C997", explore: "#15AABF",
+                                       lead: "#BE4BDB", plan: "#7950F2", create: "#E64980", work: "#868E96",
+                                       thinking: "#ADB5BD" })
+  function modeColor(m) { return modeColors[m] || "#868E96" }
 
   function maskEmail(e) {
     if (!e) return ""
@@ -236,8 +257,17 @@ Window {
             Layout.rightMargin: root.pad
           }
 
-          LimitRow { visible: !!root.five; label: S.t("fiveHour"); value: root.fivePct; lim: root.five }
-          LimitRow { visible: !!root.week; label: S.t("week"); value: root.weekPct; lim: root.week }
+          LimitRow {
+            visible: !!root.five; label: S.t("fiveHour"); value: root.fivePct; lim: root.five
+            extra: root.forecastText
+            extraColor: root.forecast && root.forecast.beforeReset ? root.warn : root.fg
+          }
+          LimitRow {
+            visible: !!root.week; label: S.t("week"); value: root.weekPct; lim: root.week
+            mark: root.pace ? root.pace.expected : -1
+            extra: root.paceText
+            extraColor: root.pace && root.pace.ahead >= 10 ? root.warn : root.fg
+          }
 
           Txt {
             visible: (!!root.five || !!root.week) && !!root.live && !root.liveActive
@@ -248,6 +278,68 @@ Window {
             Layout.fillWidth: true
             Layout.leftMargin: root.pad
             Layout.rightMargin: root.pad
+          }
+
+          // ---------- Today with Claude ----------
+          Section { title: S.t("todayWork") }
+
+          Txt {
+            visible: root.today.spans.length === 0
+            text: S.t("todayNone")
+            opacity: 0.7
+            Layout.leftMargin: root.pad
+          }
+          Txt {
+            visible: root.today.spans.length > 0
+            text: S.t("todayTotal").arg(root.fmtDuration(root.today.seconds))
+            font.bold: true
+            Layout.leftMargin: root.pad
+          }
+          Item {
+            id: timeline
+            visible: root.today.spans.length > 0
+            readonly property real start: root.today.spans.length ? Math.min.apply(null, root.today.spans.map(function(s) { return s.start })) : 0
+            readonly property real end: Math.max(root.now, start + 600)
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
+            Layout.leftMargin: root.pad
+            Layout.rightMargin: root.pad
+            Rectangle {
+              width: parent.width; height: 14; radius: 3
+              color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.10)
+            }
+            Repeater {
+              model: root.today.spans
+              Rectangle {
+                required property var modelData
+                x: timeline.width * (modelData.start - timeline.start) / (timeline.end - timeline.start)
+                width: Math.max(2, timeline.width * (modelData.end - modelData.start) / (timeline.end - timeline.start))
+                height: 14
+                color: root.modeColor(modelData.mode)
+                MouseArea { id: spanMouse; anchors.fill: parent; hoverEnabled: true }
+                ToolTip.visible: spanMouse.containsMouse
+                ToolTip.text: S.t("todaySpan").arg(root.clock(modelData.start)).arg(root.clock(modelData.end))
+                                .arg(S.t("m_" + modelData.mode) + (modelData.project ? " · " + modelData.project : ""))
+              }
+            }
+            Txt { y: 16; text: root.clock(timeline.start); font.pixelSize: root.small; opacity: 0.6 }
+            Txt { y: 16; anchors.right: parent.right; text: root.clock(timeline.end); font.pixelSize: root.small; opacity: 0.6 }
+          }
+          Flow {
+            visible: root.today.spans.length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: root.pad
+            Layout.rightMargin: root.pad
+            spacing: 10
+            Repeater {
+              model: Object.keys(root.today.totals).sort(function(a, b) { return root.today.totals[b] - root.today.totals[a] })
+              Row {
+                required property var modelData
+                spacing: 4
+                Rectangle { width: 8; height: 8; radius: 2; color: root.modeColor(modelData); anchors.verticalCenter: parent.verticalCenter }
+                Txt { text: S.t("m_" + modelData) + " " + root.fmtDuration(root.today.totals[modelData]); font.pixelSize: root.small; opacity: 0.8 }
+              }
+            }
           }
 
           // ---------- Usage ----------
@@ -292,7 +384,10 @@ Window {
           }
           Item {
             id: chart
-            readonly property var days: root.usage && root.usage.daily ? root.usage.daily.slice(-14) : []
+            // From the first day any transcript kept has: before it there's no data, not no use.
+            readonly property string since: root.usage && root.usage.dataSince ? root.usage.dataSince : ""
+            readonly property var days: root.usage && root.usage.daily
+              ? root.usage.daily.slice(-14).filter(function(d) { return !since || d.day >= since }) : []
             readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return d.out })))
             Layout.fillWidth: true
             Layout.preferredHeight: 72
@@ -503,6 +598,9 @@ Window {
     property string label
     property real value: -1
     property var lim
+    property real mark: -1          // where an even pace would be, 0..100
+    property string extra: ""
+    property color extraColor: root.fg
     Layout.fillWidth: true
     Layout.leftMargin: root.pad
     Layout.rightMargin: root.pad
@@ -512,8 +610,30 @@ Window {
       Txt { text: limitRow.label; Layout.fillWidth: true }
       Txt { text: root.pctText(limitRow.value); font.bold: true; color: root.levelColor(limitRow.value) }
     }
-    Bar { value: limitRow.value; tint: root.levelColor(limitRow.value) }
+    Bar {
+      id: limitBar
+      value: limitRow.value; tint: root.levelColor(limitRow.value)
+      Rectangle {
+        visible: limitRow.mark >= 0
+        x: limitBar.width * Math.min(100, limitRow.mark) / 100 - 1
+        y: -3; width: 2; height: limitBar.height + 6
+        color: root.fg
+        opacity: 0.7
+        MouseArea { id: markMouse; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true }
+        ToolTip.visible: markMouse.containsMouse
+        ToolTip.text: S.t("paceMark")
+      }
+    }
     Txt { text: root.resetText(limitRow.lim); font.pixelSize: root.small; opacity: 0.6 }
+    Txt {
+      visible: limitRow.extra !== ""
+      text: limitRow.extra
+      color: limitRow.extraColor
+      font.pixelSize: root.small
+      opacity: 0.85
+      wrapMode: Text.Wrap
+      Layout.fillWidth: true
+    }
   }
 
   component Stat: ColumnLayout {
