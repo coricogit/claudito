@@ -894,6 +894,17 @@ class AnnotateUsage(unittest.TestCase):
         self.assertEqual(limits.warnings(u, [], NOW, NOW + 2 * 3600, NOW + 3 * 86400), [])
         self.assertEqual(limits.warnings(self.usage(30, 10), [], NOW, 0, 0), [])
 
+    def test_running_out_only_before_the_reset(self):
+        u = self.usage(60)
+        five = u["live"]["limits"]["five_hour"]
+        five["forecast"] = {"at": NOW + 600, "beforeReset": True}
+        self.assertEqual(limits.running_out(u, NOW)["at"], NOW + 600)
+        self.assertIsNone(limits.running_out(u, NOW + 601))
+        five["forecast"] = {"at": NOW + 3 * 3600, "beforeReset": False}
+        self.assertIsNone(limits.running_out(u, NOW))
+        for bad in ({}, {"live": None}, {"live": {"limits": {"five_hour": {"forecast": None}}}}, None):
+            self.assertIsNone(limits.running_out(bad, NOW))
+
 
 class Games(unittest.TestCase):
     def test_paths(self):

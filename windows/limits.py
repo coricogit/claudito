@@ -74,6 +74,18 @@ def annotate(usage, samples, now):
     return usage, samples
 
 
+def running_out(usage, now):
+    """The 5-hour forecast ({"at", "beforeReset"}) when, at the current pace, the
+    window runs out before it resets; None otherwise. As the Omarchy bar shows it."""
+    live = usage.get("live") if isinstance(usage, dict) else None
+    five = ((live or {}).get("limits") or {}).get("five_hour") if isinstance(live, dict) else None
+    f = five.get("forecast") if isinstance(five, dict) else None
+    if not isinstance(f, dict) or f.get("beforeReset") is not True:
+        return None
+    at = f.get("at")
+    return f if isinstance(at, (int, float)) and at > now else None
+
+
 def warnings(usage, samples, now, warned_five, warned_week):
     """[(kind, notice)] to tell the user about now: "limit" before the 5-hour
     limit runs out, "week" when the week goes too fast. Each once per window:
