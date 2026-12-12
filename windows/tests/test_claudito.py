@@ -17,6 +17,7 @@ sys.path.insert(0, WINDOWS)
 
 import activity  # noqa: E402
 import chimes  # noqa: E402
+import daylog  # noqa: E402
 import focus  # noqa: E402
 import fullscreen  # noqa: E402
 import gravity  # noqa: E402
@@ -914,6 +915,60 @@ class Games(unittest.TestCase):
         self.assertTrue(d.covered("buddy", full=True, games=True))
         self.assertTrue(d.covered("buddy", full=False, games=True))
         self.assertFalse(d.covered("buddy", full=False, games=False))
+
+
+class DayFromTranscripts(unittest.TestCase):
+    """daylog: today's timeline rebuilt from the transcripts."""
+    T0 = dt.datetime(2026, 12, 12, 10, 0, tzinfo=dt.timezone.utc).timestamp()
+
+    def line(self, sec, kind, tool=None, result=False, sid="s1", cwd=r"C:\src\barra", side=False):
+        ts = dt.datetime.fromtimestamp(self.T0 + sec, dt.timezone.utc).isoformat().replace("+00:00", "Z")
+        if kind == "assistant":
+            content = [{"type": "tool_use", "name": tool}] if tool else [{"type": "text", "text": "ok"}]
+        else:
+            content = [{"type": "tool_result", "tool_use_id": "x"}] if result else "hola"
+        return json.dumps({"type": kind, "timestamp": ts, "sessionId": sid, "cwd": cwd, "isSidechain": side,
+                           "message": {"role": kind, "content": content}})
+
+    def test_turn(self):
+        lines = [self.line(0, "user"),                       # you ask
+                 self.line(10, "assistant", "Bash"),         # 10 s thinking, then a command
+                 self.line(70, "user", result=True),         # the command took 60 s
+                 self.line(80, "assistant", "Edit"),         # 10 s thinking, then an edit
+                 self.line(85, "user", result=True),
+                 self.line(95, "assistant"),                 # answers
+                 self.line(400, "user"),                     # you, 5 min later: not work
+                 self.line(405, "assistant", "Read", side=True)]   # subagents are skipped
+        spans = daylog.spans_of(daylog.events(lines), 0, self.T0 + 10**6)
+        self.assertEqual([(round(a - self.T0), round(b - self.T0), m) for a, b, m, _, _ in spans],
+                         [(0, 10, "thinking"), (10, 70, "terminal"), (70, 80, "thinking"),
+                          (80, 85, "build"), (85, 95, "thinking")])
+        self.assertEqual(spans[0][3], "barra")
+
+    def test_long_gap_and_day_edges(self):
+        lines = [self.line(0, "assistant", "Bash"), self.line(1000, "user", result=True),
+                 self.line(1010, "assistant")]
+        spans = daylog.spans_of(daylog.events(lines), self.T0 + 1005, self.T0 + 1008)
+        self.assertEqual([(round(a - self.T0), round(b - self.T0)) for a, b, *_ in spans], [(1005, 1008)])
+
+    def test_modes(self):
+        for tool, mode in (("Read", "search"), ("Write", "build"), ("PowerShell", "terminal"), ("WebSearch", "explore"),
+                           ("Agent", "lead"), ("TodoWrite", "plan"), ("mcp__x__y", "create"), ("Other", "work")):
+            self.assertEqual(daylog.mode_for_tool(tool), mode)
+
+    def test_today_reads_only_todays_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.jsonl")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("\n".join([self.line(0, "user"), self.line(30, "assistant")]))
+            now = self.T0 + 60
+            os.utime(p, (now, now))
+            log = daylog.today([p], now)
+            self.assertEqual(insights.summary(log, now)["seconds"], 30)
+            old = now - 3 * 86400
+            os.utime(p, (old, old))
+            daylog._cache.clear()
+            self.assertEqual(daylog.today([p], now)["spans"], [])
 
 
 if __name__ == "__main__":
