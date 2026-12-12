@@ -195,7 +195,8 @@ Haz clic en el icono de la bandeja para ver:
   reinicio, cuántos puntos vas por encima o por debajo y el % por día que te queda
 - **hoy con Claude**: cuánto tiempo ha trabajado, en una línea de tiempo con el
   color de lo que hizo (editar, terminal, leer, web…), contando una sola vez las
-  sesiones que van a la vez
+  sesiones que van a la vez. Sale de los historiales de sesión, así que cuenta
+  también el tiempo de antes de abrir Claudito
 - tokens escritos y leídos, respuestas y sesiones de hoy, 7 y 30 días
 - una gráfica de 14 días (desde el primer día con datos) y los proyectos y
   modelos que más usas

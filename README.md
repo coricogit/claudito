@@ -188,7 +188,8 @@ Click the tray icon for:
   points over or under it you are and the percent a day left to spend
 - **today with Claude**: how long it has been at work, as a timeline coloured
   by what it did (editing, terminal, reading, web…), counting sessions that run
-  side by side once
+  side by side once. It is rebuilt from the session histories, so it also covers
+  the time before Claudito was opened
 - tokens written/read, replies and sessions for today, 7 and 30 days
 - a 14-day chart (from the first day there is data for) and the projects and
   models you use most

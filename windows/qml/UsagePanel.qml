@@ -384,10 +384,10 @@ Window {
           }
           Item {
             id: chart
-            // From the first day any transcript kept has: before it there's no data, not no use.
+            // Always 14 slots; the days before the first one any transcript kept
+            // have no bar: there's no data for them, which isn't the same as no use.
             readonly property string since: root.usage && root.usage.dataSince ? root.usage.dataSince : ""
-            readonly property var days: root.usage && root.usage.daily
-              ? root.usage.daily.slice(-14).filter(function(d) { return !since || d.day >= since }) : []
+            readonly property var days: root.usage && root.usage.daily ? root.usage.daily.slice(-14) : []
             readonly property real maxOut: Math.max.apply(null, [1].concat(days.map(function(d) { return d.out })))
             Layout.fillWidth: true
             Layout.preferredHeight: 72
@@ -406,6 +406,7 @@ Window {
                   height: chart.height
 
                   Rectangle {
+                    visible: !chart.since || modelData.day >= chart.since
                     anchors.bottom: parent.bottom
                     width: parent.width
                     height: Math.max(2, (parent.height - 12) * modelData.out / chart.maxOut)

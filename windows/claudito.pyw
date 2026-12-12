@@ -19,6 +19,7 @@ sys.path.insert(0, HERE)
 
 import activity  # noqa: E402
 import compat  # noqa: E402
+import daylog  # noqa: E402
 import focus  # noqa: E402
 import fullscreen  # noqa: E402
 import gravity  # noqa: E402
@@ -340,8 +341,14 @@ class Backend(QObject):
     def _compute_usage(self):
         try:
             mod = compat.load_usage()
-            out = {"generated": time.time(), "account": mod.account(), "live": mod.live()}
+            now = time.time()
+            out = {"generated": now, "account": mod.account(), "live": mod.live()}
             out.update(mod.totals(mod.transcripts()))
+            try:   # today as the transcripts tell it, also from before Claudito was open
+                out["todayFromTranscripts"] = insights.summary(
+                    daylog.today(daylog.transcript_paths(mod.PROJECTS), now, mod.project_of), now)
+            except Exception:
+                log_error("day from transcripts failed")
             self._usageReady.emit(json.dumps(out))
         except Exception:  # keep the last good data
             log_error("usage failed")
@@ -359,7 +366,11 @@ class Backend(QObject):
             data, self._samples = limits.annotate(data, self._samples, now)
             if self._samples != before:
                 self._write_json(self._samples_path, self._samples)
-            data["today"] = insights.summary(self._day, now)
+            # Today: what Claudito watched live, or what the transcripts tell if
+            # that covers more (it was closed for part of the day).
+            watched = insights.summary(self._day, now)
+            told = data.pop("todayFromTranscripts", None) if isinstance(data, dict) else None
+            data["today"] = told if told and told.get("seconds", 0) > watched["seconds"] else watched
             warned_five = self.settings.value("limitWarned", 0.0, type=float)
             warned_week = self.settings.value("weekWarned", 0.0, type=float)
             for kind, notice in limits.warnings(data, self._samples, now, warned_five, warned_week):
