@@ -135,7 +135,7 @@ plan. A partir del 80 % pone cara de agobio.
 - **clic central**: mostrar u ocultar el muñeco
 - **clic derecho**: mostrar el muñeco, uso, tamaño (pequeño / mediano /
   grande), color, rótulo, estación, siempre encima, avisos y sonidos, ocultar
-  con apps a pantalla completa, callarse con «No molestar», gravedad, atajo
+  con apps a pantalla completa, ocultar en juegos (también en ventana), callarse con «No molestar», gravedad, atajo
   Win+Alt+C, iniciar con Windows, salir
 
 **Estaciones**: Claudito se viste según la estación de donde vives (por el
@@ -161,6 +161,13 @@ esperándote y cuando termina una tarea de un minuto o más. El aviso se quita
 solo a los 5 segundos. De los permisos en la aplicación de escritorio de Claude
 ya avisa la propia aplicación.
 
+**Antes del límite** (en *Avisos*): una vez por ventana de 5 horas, cuando al
+ritmo actual llegarías antes de que se reinicie, o al 90 %; y una vez por semana
+si la semana va 10 puntos por encima de un ritmo parejo (pasado el 25 %).
+
+**Mientras Claude espera un permiso**, el bocadillo dice qué quiere hacer
+(«Quiere ejecutar») y enseña el comando o el archivo que pide.
+
 **Sonidos** (en *Avisos*, desactivados al empezar): un pitido 8-bit cuando
 Claude empieza a esperarte y otro al terminar una tarea de 10 segundos o más.
 
@@ -182,9 +189,16 @@ de tareas > Otros iconos de la bandeja del sistema*.
 Haz clic en el icono de la bandeja para ver:
 
 - tu plan y tu cuenta (el correo, oculto hasta que haces clic)
-- los límites del plan: ventana de 5 horas y semana, y cuándo se reinician
+- los límites del plan: ventana de 5 horas y semana, y cuándo se reinician.
+  Bajo la de 5 horas, a qué hora llegarías al 100 % al ritmo de la última media
+  hora; bajo la semana, una marca donde estarías con un ritmo parejo hasta el
+  reinicio, cuántos puntos vas por encima o por debajo y el % por día que te queda
+- **hoy con Claude**: cuánto tiempo ha trabajado, en una línea de tiempo con el
+  color de lo que hizo (editar, terminal, leer, web…), contando una sola vez las
+  sesiones que van a la vez
 - tokens escritos y leídos, respuestas y sesiones de hoy, 7 y 30 días
-- una gráfica de 14 días y los proyectos y modelos que más usas
+- una gráfica de 14 días (desde el primer día con datos) y los proyectos y
+  modelos que más usas
 - un calendario de actividad de las últimas 20 semanas, tu racha de días
   seguidos y unos logros (una semana seguida, 1 M de tokens, 100 sesiones,
   noctámbulo, maratón de 3 horas), calculados con todos tus historiales
@@ -212,7 +226,8 @@ copiarlo:
 | Qué mostrar y avisos | `windows\activity.py` | — |
 | Límites del plan en la bandeja | `windows\limits.py` | `claudito-usage` |
 | Estaciones | `windows\seasons.py` | `Character.qml`, `sprites.js` |
-| Detección de pantalla completa | `windows\fullscreen.py` | — |
+| Detección de pantalla completa y de juegos | `windows\fullscreen.py` | — |
+| Pronóstico del límite, ritmo semanal, el día de hoy | `windows\insights.py` (el mismo de Omarchy) | — |
 | Actualizaciones (solo la copia instalada) | `windows\updater.py` | — |
 | Gravedad | `windows\gravity.py` | — |
 | Ir a la ventana de una sesión, «No molestar» | `windows\focus.py` | — |

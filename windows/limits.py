@@ -51,3 +51,42 @@ def closest(limit_rows):
         return {}
     _, pct, at = max(limit_rows, key=lambda r: (r[1], r[2] or 0))
     return {"pct": pct, "resetsAt": at}
+
+
+def annotate(usage, samples, now):
+    """Adds to claudito-usage's output what Omarchy's panel shows, and returns
+    (usage, samples): the 5-hour window gets "forecast" (when the pace of the
+    last half hour reaches 100 %, see insights.forecast), the weekly one
+    "pace" (insights.week_pace). samples is the 5-hour history, kept by the
+    caller between calls."""
+    import insights
+    live = usage.get("live") if isinstance(usage, dict) else None
+    lims = live.get("limits") if isinstance(live, dict) else None
+    if not isinstance(lims, dict):
+        return usage, samples
+    five, week = lims.get("five_hour"), lims.get("seven_day")
+    if isinstance(five, dict) and isinstance(five.get("percent"), (int, float)):
+        samples = insights.record(samples if isinstance(samples, list) else [], now,
+                                  five["percent"], five.get("resetsAt"))
+        five["forecast"] = insights.forecast(samples, now, five["percent"], five.get("resetsAt"))
+    if isinstance(week, dict):
+        week["pace"] = insights.week_pace(week.get("percent"), week.get("resetsAt"), now)
+    return usage, samples
+
+
+def warnings(usage, samples, now, warned_five, warned_week):
+    """[(kind, notice)] to tell the user about now: "limit" before the 5-hour
+    limit runs out, "week" when the week goes too fast. Each once per window:
+    warned_* is the resetsAt last warned about."""
+    import insights
+    live = usage.get("live") if isinstance(usage, dict) else None
+    lims = (live or {}).get("limits") or {}
+    out = []
+    five, week = lims.get("five_hour") or {}, lims.get("seven_day") or {}
+    w = insights.limit_warning(samples or [], now, five.get("percent"), five.get("resetsAt"), warned_five)
+    if w:
+        out.append(("limit", w))
+    w = insights.week_warning(week.get("percent"), week.get("resetsAt"), now, warned_week)
+    if w:
+        out.append(("week", w))
+    return out

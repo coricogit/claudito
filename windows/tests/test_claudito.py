@@ -20,6 +20,7 @@ import chimes  # noqa: E402
 import focus  # noqa: E402
 import fullscreen  # noqa: E402
 import gravity  # noqa: E402
+import insights  # noqa: E402
 import install  # noqa: E402
 import limits  # noqa: E402
 import seasons  # noqa: E402
@@ -704,6 +705,215 @@ class UsageActivity(unittest.TestCase):
         self.assertEqual((a["streak"], a["best"]), (3, 3))   # today has nothing yet: counts from yesterday
         got = {x["id"]: x["got"] for x in a["achievements"]}
         self.assertEqual(got, {"streak7": False, "million": True, "sessions100": False, "nightOwl": True, "marathon": True})
+
+
+# ---------- Brought from Omarchy 1.3: windows/insights.py is the same file ----------
+
+class LimitWarning(unittest.TestCase):
+    RESET = NOW + 2 * 3600
+
+    def samples(self, *points):
+        out = []
+        for ago, pct in points:
+            out = insights.record(out, NOW - ago, pct, self.RESET)
+        return out
+
+    def test_pace_reaching_it_soon_warns_with_the_time(self):
+        s = self.samples((1200, 50), (600, 60))   # 60 %/hour: 100 % in 30 min
+        w = insights.limit_warning(s, NOW, 70, self.RESET, None)
+        self.assertAlmostEqual(w["at"], NOW + 30 * 60, delta=1)
+        self.assertEqual((w["pct"], w["resetsAt"]), (70, self.RESET))
+
+    def test_slow_pace_waits_for_90(self):
+        s = self.samples((1200, 50), (600, 51))
+        self.assertIsNone(insights.limit_warning(s, NOW, 52, self.RESET, None))
+        w = insights.limit_warning([], NOW, 91, self.RESET, None)
+        self.assertEqual((w["pct"], w["at"]), (91, None))
+
+    def test_once_per_window(self):
+        self.assertIsNone(insights.limit_warning([], NOW, 95, self.RESET, self.RESET + 30))
+        self.assertIsNotNone(insights.limit_warning([], NOW, 95, self.RESET, self.RESET - 5 * 3600))
+
+    def test_nothing_to_warn_about(self):
+        self.assertIsNone(insights.limit_warning([], NOW, 100, self.RESET, None))   # already there
+        self.assertIsNone(insights.limit_warning([], NOW, 95, None, None))
+        self.assertIsNone(insights.limit_warning([], NOW, None, self.RESET, None))
+
+
+
+class WeekPace(unittest.TestCase):
+    def test_even_pace_halfway(self):
+        p = insights.week_pace(50, NOW + 3.5 * 86400, NOW)
+        self.assertEqual((p["expected"], p["ahead"], p["daysLeft"]), (50.0, 0.0, 3.5))
+        self.assertAlmostEqual(p["perDay"], 50 / 3.5, places=1)
+
+    def test_ahead_warns_once_per_week(self):
+        reset = NOW + 3.5 * 86400
+        w = insights.week_warning(62, reset, NOW, None)
+        self.assertEqual((w["pct"], w["ahead"], w["resetsAt"]), (62, 12.0, reset))
+        self.assertIsNone(insights.week_warning(62, reset, NOW, reset + 30))
+        self.assertIsNone(insights.week_warning(55, reset, NOW, None))    # only 5 points over
+        self.assertIsNone(insights.week_warning(20, NOW + 6.5 * 86400, NOW, None))   # too early to tell
+
+    def test_nothing_to_go_by(self):
+        self.assertIsNone(insights.week_pace(50, None, NOW))
+        self.assertIsNone(insights.week_pace(50, NOW - 1, NOW))
+        self.assertIsNone(insights.week_pace(None, NOW + 60, NOW))
+        self.assertIsNone(insights.week_warning(100, NOW + 86400, NOW, None))
+        self.assertEqual(insights.week_pace(100, NOW + 86400, NOW)["perDay"], 0.0)
+
+
+
+class Forecast(unittest.TestCase):
+    RESET = NOW + 4 * 3600
+
+    def samples(self, *points):
+        out = []
+        for ago, pct in points:
+            out = insights.record(out, NOW - ago, pct, self.RESET)
+        return out
+
+    def test_before_reset(self):
+        s = self.samples((1200, 10), (600, 16))
+        f = insights.forecast(s, NOW, 22, self.RESET)
+        self.assertAlmostEqual(f["perHour"], 36.0)
+        self.assertAlmostEqual(f["at"], NOW + 78 / 36 * 3600, delta=1)
+        self.assertTrue(f["beforeReset"])
+
+    def test_after_reset(self):
+        s = self.samples((1800, 10))
+        f = insights.forecast(s, NOW, 12, self.RESET)
+        self.assertFalse(f["beforeReset"])
+
+    def test_not_climbing_or_too_little(self):
+        self.assertIsNone(insights.forecast(self.samples((1200, 30)), NOW, 30, self.RESET))
+        self.assertIsNone(insights.forecast(self.samples((60, 10)), NOW, 20, self.RESET))
+        self.assertIsNone(insights.forecast([], NOW, 20, self.RESET))
+        self.assertIsNone(insights.forecast(self.samples((1200, 10)), NOW, 100, self.RESET))
+
+    def test_ignores_the_last_window(self):
+        old = insights.record([], NOW - 1200, 90, NOW - 600)
+        self.assertIsNone(insights.forecast(old, NOW, 5, self.RESET))
+
+    def test_record_drops_old_bad_and_repeated(self):
+        s = [[NOW - 7 * 3600, 1, None], "junk", [NOW - 30, 5, None]]
+        s = insights.record(s, NOW, 5, None)
+        self.assertEqual(s, [[NOW - 30, 5, None]])
+        self.assertEqual(insights.record(s, NOW, None, None), s)
+
+
+class Day(unittest.TestCase):
+    def setUp(self):
+        self.t = time.mktime(dt.datetime(2026, 12, 4, 10, 0).timetuple())
+
+    def run_modes(self, *steps):
+        log = None
+        for offset, mode, project in steps:
+            log = insights.track(log, self.t + offset, mode, project)
+        return log
+
+    def test_stretches_and_totals(self):
+        log = self.run_modes((0, "build", "a"), (60, "build", "a"), (60, "search", "a"),
+                             (100, "thinking", "a"), (120, "idle", "a"), (500, "build", "b"))
+        self.assertEqual([s[2:4] for s in log["spans"]], [["build", "a"], ["search", "a"], ["build", "b"]])
+        self.assertEqual(log["spans"][1][:2], [self.t + 60, self.t + 100])
+        totals = insights.summary(log, self.t + 600)["totals"]
+        self.assertEqual(totals, {"build": 61, "search": 40})
+
+    def test_sessions_side_by_side(self):
+        log = None
+        for offset, a_mode, b_mode in ((0, "build", "search"), (60, "build", "search"), (120, "idle", "search"),
+                                       (180, "idle", "idle")):
+            log = insights.track_all(log, self.t + offset, {"A": {"mode": a_mode, "project": "x"},
+                                                           "B": {"mode": b_mode, "project": "y"}})
+        self.assertEqual(sorted((s[4], s[2], s[1] - s[0]) for s in log["spans"]),
+                         [("A", "build", 60), ("B", "search", 120)])
+        day = insights.summary(log, self.t + 200)
+        self.assertEqual(day["totals"], {"build": 60, "search": 120})
+        self.assertEqual(day["seconds"], 120)   # wall time: the overlap counts once
+
+    def test_a_closed_session_stops(self):
+        log = insights.track_all(None, self.t, {"A": {"mode": "build", "project": ""}})
+        log = insights.track_all(log, self.t + 60, {})
+        self.assertEqual(log["open"], {})
+        log = insights.track_all(log, self.t + 600, {"A": {"mode": "build", "project": ""}})
+        self.assertEqual(len(log["spans"]), 2)
+
+    def test_old_log_and_wall_time(self):
+        log = {"date": insights.day_of(self.t), "spans": [[self.t, self.t + 50, "build", "a"]], "open": True}
+        log = insights.track(log, self.t + 60, "build", "a", "S")
+        self.assertEqual(len(log["spans"]), 2)
+        spans = [{"start": 0, "end": 10}, {"start": 5, "end": 20}, {"start": 30, "end": 40}]
+        self.assertEqual(insights.wall_seconds(spans), 30)
+
+    def test_short_gap_joins(self):
+        log = self.run_modes((0, "build", "a"), (30, "build", "a"), (40, "idle", "a"), (50, "build", "a"))
+        self.assertEqual(len(log["spans"]), 1)
+
+    def test_new_day(self):
+        log = self.run_modes((0, "build", "a"))
+        log = insights.track(log, self.t + 86400, "plan", "a")
+        self.assertEqual([s[2] for s in log["spans"]], ["plan"])
+        self.assertEqual(insights.summary(log, self.t)["spans"], [])
+
+    def test_bad_log(self):
+        log = {"date": insights.day_of(self.t), "spans": [[1, "x", "build", "a"], [self.t, self.t + 5, "evil", "a"], "junk"]}
+        self.assertEqual(insights.summary(log, self.t)["spans"], [])
+
+
+class AnnotateUsage(unittest.TestCase):
+    """limits.annotate and limits.warnings: what the Windows panel and toasts get."""
+    def usage(self, five, week=None, five_reset=NOW + 2 * 3600, week_reset=NOW + 3 * 86400):
+        lims = {"five_hour": {"percent": five, "resetsAt": five_reset}}
+        if week is not None:
+            lims["seven_day"] = {"percent": week, "resetsAt": week_reset}
+        return {"live": {"limits": lims}}
+
+    def test_forecast_and_pace(self):
+        samples = []
+        for ago, pct in ((1500, 40), (900, 50)):
+            _, samples = limits.annotate(self.usage(pct), samples, NOW - ago)
+        u, samples = limits.annotate(self.usage(60, 80), samples, NOW)
+        f = u["live"]["limits"]["five_hour"]["forecast"]
+        self.assertTrue(f["beforeReset"])
+        self.assertAlmostEqual(f["at"], NOW + 40 / 20 * 1500, delta=1)
+        pace = u["live"]["limits"]["seven_day"]["pace"]
+        self.assertAlmostEqual(pace["expected"], 100 * 4 / 7, delta=0.1)
+        self.assertGreater(pace["ahead"], 20)
+
+    def test_nothing_to_go_on(self):
+        self.assertEqual(limits.annotate({}, [], NOW), ({}, []))
+        u, s = limits.annotate({"live": None}, [[1, 2, 3]], NOW)
+        self.assertEqual(s, [[1, 2, 3]])
+
+    def test_warnings_once_per_window(self):
+        u = self.usage(92, 85, week_reset=NOW + 3 * 86400)
+        got = limits.warnings(u, [], NOW, 0, 0)
+        self.assertEqual([k for k, _ in got], ["limit", "week"])
+        self.assertEqual(limits.warnings(u, [], NOW, NOW + 2 * 3600, NOW + 3 * 86400), [])
+        self.assertEqual(limits.warnings(self.usage(30, 10), [], NOW, 0, 0), [])
+
+
+class Games(unittest.TestCase):
+    def test_paths(self):
+        for path, want in ((r"C:\Program Files (x86)\Steam\steamapps\common\Hades\Hades.exe", True),
+                           (r"F:\Riot Games\VALORANT\live\VALORANT.exe", True),
+                           (r"C:\Users\x\AppData\Local\Epic Games\Launcher\EpicGamesLauncher.exe", False),
+                           (r"F:\Riot Games\Riot Client\RiotClientServices.exe", False),
+                           (r"C:\Program Files (x86)\Steam\steam.exe", False),
+                           ("", False)):
+            self.assertEqual(fullscreen.is_game(path), want, path)
+
+    def test_windowed_game_hides_only_when_asked(self):
+        api = FakeApi()
+        api.windows["windowed"] = (1, (100, 100, 900, 700), fullscreen.WS_CAPTION, "UnityWndClass")
+        api.path = lambda h: r"D:\SteamLibrary\steamapps\common\Game\Game.exe" if h == "windowed" else ""
+        d = fullscreen.Detector(api)
+        api.front = "windowed"
+        self.assertFalse(d.covered("buddy", full=True, games=False))
+        self.assertTrue(d.covered("buddy", full=True, games=True))
+        self.assertTrue(d.covered("buddy", full=False, games=True))
+        self.assertFalse(d.covered("buddy", full=False, games=False))
 
 
 if __name__ == "__main__":

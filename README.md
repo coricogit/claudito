@@ -128,7 +128,7 @@ your plan's 5-hour and weekly limits is used. From 80 % it looks worried.
 - **middle-click**: show or hide the buddy
 - **right-click**: show the buddy, usage, size (small / medium / large),
   colour, caption, season, always on top, notifications and sounds, hide behind
-  full-screen apps, keep quiet with Do not disturb, gravity, the Win+Alt+C
+  full-screen apps, hide in games (also windowed ones), keep quiet with Do not disturb, gravity, the Win+Alt+C
   shortcut, start with Windows, quit
 
 **Seasons**: Claudito dresses for the season where you live (from the country
@@ -154,6 +154,13 @@ more than 5 seconds and when a task of a minute or more ends. The notification
 goes away by itself after 5 seconds. Permissions in the Claude desktop app are
 left to the app's own notifications.
 
+**Before the limit** (under *Notifications*): once per 5-hour window, when at
+the current pace you'd reach it before it resets, or at 90 %; and once a week
+if the week runs 10 points over an even pace (past 25 %).
+
+**While Claude waits for a permission**, the bubble says what it wants to do
+("Wants to run") and shows the command or file it asks for.
+
 **Sounds** (under *Notifications*, off at first): an 8-bit beep when Claude
 starts waiting for you and another when a task of 10 seconds or more ends.
 
@@ -175,9 +182,16 @@ Other system tray icons*.
 Click the tray icon for:
 
 - your plan and account (email hidden until you click it)
-- plan limits: 5-hour window and week, with when each one resets
+- plan limits: 5-hour window and week, with when each one resets. Under the
+  5-hour window, when you'd reach 100 % at the pace of the last half hour;
+  under the week, a mark where an even pace to the reset would be, how many
+  points over or under it you are and the percent a day left to spend
+- **today with Claude**: how long it has been at work, as a timeline coloured
+  by what it did (editing, terminal, reading, web…), counting sessions that run
+  side by side once
 - tokens written/read, replies and sessions for today, 7 and 30 days
-- a 14-day chart and the projects and models you use most
+- a 14-day chart (from the first day there is data for) and the projects and
+  models you use most
 - a calendar of your activity over the last 20 weeks, your streak of days in a
   row and a few achievements (a week in a row, 1 M tokens, 100 sessions, night
   owl, 3-hour marathon), counted over all your transcripts
@@ -204,7 +218,8 @@ it:
 | What to show, notifications | `windows\activity.py` | — |
 | Plan limits on the tray icon | `windows\limits.py` | `claudito-usage` |
 | Seasons | `windows\seasons.py` | `Character.qml`, `sprites.js` |
-| Full-screen detection | `windows\fullscreen.py` | — |
+| Full-screen and game detection | `windows\fullscreen.py` | — |
+| Limit forecast, week's pace, today's timeline | `windows\insights.py` (same as Omarchy's) | — |
 | Updates (installed copy only) | `windows\updater.py` | — |
 | Gravity | `windows\gravity.py` | — |
 | Going to a session's window, Do not disturb | `windows\focus.py` | — |

@@ -1,6 +1,8 @@
 """Tells whether a full-screen window (a game, a video, a presentation) covers
-the screen Claudito is on. Windows only; elsewhere it always says no."""
+the screen Claudito is on, or a game is in front on it, full screen or not
+(many run in a borderless window). Windows only; elsewhere it always says no."""
 import os
+import re
 
 WS_CAPTION = 0x00C00000
 MONITOR_DEFAULTTONEAREST = 2
@@ -8,6 +10,17 @@ MONITOR_DEFAULTTONEAREST = 2
 SHELL_CLASSES = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
                  "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "ForegroundStaging",
                  "Windows.UI.Core.CoreWindow", "LockScreenBackstopFrame"}
+
+
+# Where games live; their launchers live there too and aren't games.
+GAMES = re.compile(r"\\steamapps\\common\\|\\epic games\\|\\riot games\\|\\xboxgames\\|\\gog galaxy\\games\\"
+                   r"|\\ubisoft game launcher\\games\\|\\ea games\\|\\minecraft", re.I)
+LAUNCHERS = re.compile(r"\\epic games\\launcher\\|\\riot games\\riot client\\|\\minecraft launcher\\", re.I)
+
+
+def is_game(path):
+    path = (path or "").replace("/", "\\")
+    return bool(GAMES.search(path)) and not LAUNCHERS.search(path)
 
 
 def covers(rect, monitor):
@@ -21,20 +34,29 @@ class Detector:
         self._last = None   # the last full-screen window seen on Claudito's screen
         self._api = api or (_Api() if os.name == "nt" else None)
 
-    def covered(self, buddy):
-        """Is there a full-screen window on the screen of the window `buddy`?"""
+    def covered(self, buddy, full=True, games=False):
+        """Is there a full-screen window (full) or a game (games) on the
+        screen of the window `buddy`?"""
         api = self._api
-        if not api:
+        if not api or not (full or games):
             return False
         screen = api.monitor(buddy)
         front = api.foreground()
+
+        def hides(hwnd):
+            return (full and self._is_fullscreen(hwnd)) or (games and self._is_game(hwnd))
+
         if front and api.monitor(front) == screen:
-            self._last = front if self._is_fullscreen(front) else None
-        elif self._last and not (api.monitor(self._last) == screen and self._is_fullscreen(self._last)):
+            self._last = front if hides(front) else None
+        elif self._last and not (api.monitor(self._last) == screen and hides(self._last)):
             # You are using another screen; the game on this one was closed,
             # minimized or moved meanwhile.
             self._last = None
         return self._last is not None
+
+    def _is_game(self, hwnd):
+        api = self._api
+        return api.shown(hwnd) and not api.own(hwnd) and is_game(api.path(hwnd))
 
     def _is_fullscreen(self, hwnd):
         api = self._api
@@ -98,6 +120,24 @@ class _Api:
 
     def shown(self, hwnd):
         return bool(self.u.IsWindowVisible(hwnd)) and not self.u.IsIconic(hwnd)
+
+    def path(self, hwnd):
+        """The program of the window, or ""."""
+        pid = self.w.DWORD()
+        self.u.GetWindowThreadProcessId(hwnd, self.c.byref(pid))
+        k = self.c.WinDLL("kernel32")
+        k.OpenProcess.restype = self.w.HANDLE
+        k.OpenProcess.argtypes = (self.w.DWORD, self.w.BOOL, self.w.DWORD)
+        h = k.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ""
+        try:
+            buf = self.c.create_unicode_buffer(1024)
+            size = self.w.DWORD(1024)
+            ok = k.QueryFullProcessImageNameW(h, 0, buf, self.c.byref(size))
+            return buf.value if ok else ""
+        finally:
+            k.CloseHandle(h)
 
     def own(self, hwnd):
         pid = self.w.DWORD()

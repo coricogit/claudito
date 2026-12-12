@@ -219,9 +219,12 @@ def totals(entries):
     periods = {"today": zero(), "week": zero(), "month": zero()}
     projects, models = {}, {}
     sessions = {}
+    since = None   # the first day any transcript kept has: before it there is no data, not no use
     for e in entries:
         for day, per_project in e["days"].items():
             d = dt.date.fromisoformat(day)
+            if since is None or d < since:
+                since = d
             if d < first:
                 continue
             for project, per_model in per_project.items():
@@ -255,6 +258,7 @@ def totals(entries):
     return {
         "periods": periods,
         "daily": [{"day": k, **v} for k, v in sorted(daily.items())],
+        "dataSince": since.isoformat() if since else "",
         "projects": ranked(projects, 5),
         "models": ranked(models, 5),
         "activity": activity(entries, sessions, today),
