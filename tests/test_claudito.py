@@ -28,7 +28,12 @@ MARKUP = "/usr/share/omarchy/shell/plugins/notifications/Markup.js"
 BASH = {"tool_name": "Bash", "tool_input": {"command": "make", "description": "Build"}}
 GREP = {"tool_name": "Grep", "tool_input": {"pattern": "x"}}
 
+# These run the Linux scripts as they are (fcntl, /proc, /usr/share/zoneinfo).
+# On Windows the same scripts are tested through windows/tests.
+linux_only = unittest.skipUnless(sys.platform.startswith("linux"), "needs Linux")
 
+
+@linux_only
 class Hook(unittest.TestCase):
     """Runs the real hook in a process of its own, in an empty folder."""
 
@@ -219,6 +224,7 @@ class StatusLine(unittest.TestCase):
                 self.assertEqual(len(json.load(f)["pad"]), 50_000)
 
 
+@linux_only
 class Watch(unittest.TestCase):
     def test_follows_and_cleans_up(self):
         with tempfile.TemporaryDirectory() as d:
@@ -360,6 +366,7 @@ class Registry(unittest.TestCase):
             self.assertTrue(activity.read_registry(d, alive=lambda pid, started: pid == 1)["a"]["desktop"])
         self.assertIsNone(activity.read_registry(os.path.join(d, "nope")))
 
+    @linux_only
     def test_process_alive(self):
         self.assertTrue(activity.process_alive(os.getpid()))
         p = subprocess.Popen([sys.executable, "-c", ""])
@@ -370,6 +377,7 @@ class Registry(unittest.TestCase):
             started = f.read().rpartition(")")[2].split()[19]
         self.assertTrue(activity.process_alive(os.getpid(), started))
 
+    @linux_only
     def test_other_machine(self):
         ns = os.readlink("/proc/self/ns/pid")
         self.assertFalse(activity.other_machine("linux:abc:" + ns))
@@ -461,6 +469,7 @@ class Seasons(unittest.TestCase):
         self.assertIn("AR", seasons.SOUTHERN)
         self.assertNotIn("MX", seasons.SOUTHERN)
 
+    @linux_only
     def test_country(self):
         self.assertEqual(seasons.country("America/Mexico_City"), "MX")
         self.assertEqual(seasons.country("Australia/Sydney"), "AU")
@@ -557,6 +566,7 @@ class SoundsLimitsFocus(unittest.TestCase):
         self.assertEqual(limits.rows({"rate_limits": {"five_hour": {"used_percentage": True}}}, NOW), [])
         self.assertEqual(limits.read("/nonexistent/statusline.json", NOW), {})
 
+    @linux_only
     def test_ancestors(self):
         table = {10: 9, 9: 8, 8: 1}
         self.assertEqual(focus.ancestors(10, table.get), [10, 9, 8])
@@ -568,6 +578,7 @@ class SoundsLimitsFocus(unittest.TestCase):
 
 
 class UsageActivity(unittest.TestCase):
+    @linux_only
     def test_streak_and_achievements(self):
         import importlib.util
         from importlib.machinery import SourceFileLoader
