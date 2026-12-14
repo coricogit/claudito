@@ -199,11 +199,18 @@ def version_of(path):
     return m.group(1)
 
 
-def sign_file(path, secret):
+def sign_file(path, secret, retiring=False):
     version, digest = version_of(path), updater.sha256(path)
     text = signature_file(secret, version, digest)
-    if not updater.signature_ok(text, version, digest):
-        sys.exit("This key isn't one of windows/update_keys.py: the installed copies would refuse it.")
+    if retiring:
+        # The last version signed with a key that it no longer trusts: only
+        # check that the signature is good for that key.
+        print("Signing with a key this version no longer trusts: only copies that still trust it will accept it.")
+        if not updater.signature_ok(text, version, digest, {"retiring": ed25519.public_key(secret).hex()}):
+            sys.exit("The signature doesn't check out.")
+    elif not updater.signature_ok(text, version, digest):
+        sys.exit("This key isn't one of windows/update_keys.py: the installed copies would refuse it.\n"
+                 "(If it is the key being replaced, and the installed copies still trust it, use --retiring-key.)")
     with open(path + ".sig", "w", encoding="utf-8") as f:
         f.write(text)
     print(f"Signed {os.path.basename(path)} (Claudito {version})\n    SHA-256 {digest}\n    -> {path}.sig")
@@ -211,7 +218,7 @@ def sign_file(path, secret):
 
 
 def sign(args):
-    sign_file(args.installer, load_key(args.key, args.passphrase_file))
+    sign_file(args.installer, load_key(args.key, args.passphrase_file), args.retiring_key)
 
 
 def release(args):
@@ -226,7 +233,7 @@ def release(args):
         path = os.path.join(tmp, name)
         print(f"Downloaded {name}\n    SHA-256 {updater.sha256(path)}\n"
               "    (it should be the one in the log of the Installer workflow)")
-        sig = sign_file(path, load_key(args.key, args.passphrase_file))
+        sig = sign_file(path, load_key(args.key, args.passphrase_file), args.retiring_key)
         subprocess.run([gh, "release", "upload", tag, sig, "--clobber"], check=True)
     print(f"\nSignature added to {tag}. Publish the release on GitHub when you're ready.")
 
@@ -259,6 +266,9 @@ def main(argv=None):
         p.add_argument("tag" if name == "release" else "installer")
         p.add_argument("--key", default=os.path.join(DEFAULT_DIR, "main.key"))
         p.add_argument("--passphrase-file", metavar="FILE")
+        p.add_argument("--retiring-key", action="store_true",
+                       help="sign with a key this version no longer trusts: the last version signed "
+                            "with a lost or exposed key, so that installed copies still accept it")
         p.set_defaults(run=run)
     p = sub.add_parser("passphrase", help="change the passphrase of a key file")
     p.add_argument("key")
