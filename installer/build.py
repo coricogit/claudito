@@ -11,6 +11,9 @@ has to be v<version> and the file has to keep its name:
 
     gh release create v<version> installer\\dist\\Claudito-Setup-<version>.exe
 
+Or push just the tag: .github/workflows/installer.yml builds it on a clean
+Windows and attaches it to a draft release, which goes out when published.
+
 The installer carries the official embeddable Python and only the parts of Qt
 that Claudito uses, next to Claudito's own files as they are in the repository.
 """

@@ -1,0 +1,69 @@
+name: Installer
+
+# Builds Claudito-Setup-<version>.exe with installer/build.py on a clean Windows.
+#  - a tag v<version>: also attaches it to a DRAFT release of that tag. The
+#    installed copies update themselves to the latest published release, so
+#    nothing reaches them until someone looks at the draft and publishes it.
+#  - by hand (Actions > Installer > Run workflow) or a pull request that
+#    touches the installer: builds it and keeps it as a workflow artifact.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: ["installer/**", ".github/workflows/installer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # the one the installer carries
+
+      - name: The tag matches installer/version.txt
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (Get-Content installer/version.txt -Raw).Trim()
+          if ("${{ github.ref_name }}" -ne "v$version") {
+            Write-Error "The tag is ${{ github.ref_name }} but installer/version.txt says $version"
+            exit 1
+          }
+
+      - name: Tests
+        run: python -m unittest discover -s windows/tests
+
+      - name: Build
+        run: python installer/build.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Claudito-Setup
+          path: installer/dist/Claudito-Setup-*.exe
+          if-no-files-found: error
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Claudito-Setup
+      - name: Draft release with the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          sha256sum "Claudito-Setup-$version.exe"
+          gh release create "$TAG" "Claudito-Setup-$version.exe" --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --title "Claudito $version" --generate-notes
