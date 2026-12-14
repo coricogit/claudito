@@ -3,9 +3,10 @@ import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
 
-// MiniClaudito and the strings come from the Plasma usage widget.
-import "../../plasma/org.corico.claudito.usage/contents/ui"
-import "../../plasma/org.corico.claudito.usage/contents/code/strings.js" as S
+// MiniClaudito and the strings: the same as in the Plasma usage widget
+// (github.com/coricogit/claudito-plasma), kept in qml/usage.
+import "usage"
+import "usage/strings.js" as S
 
 // Claude usage panel, opened from the tray icon. Laid out like Omarchy's
 // panel: the buddy and what it's doing on top, then two tabs. Now opens on a

@@ -1,7 +1,7 @@
 import QtQuick
 
-import "../code/hats.js" as Hats
-import "../code/sprites.js" as Sp
+import "hats.js" as Hats
+import "sprites.js" as Sp
 
 // Claudito in pixel art: a coral block with a shaded side, ^ ^ eyes and little
 // legs, wearing a different pixel hat for each kind of work. Drawn on a 60 x 50

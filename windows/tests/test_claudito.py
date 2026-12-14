@@ -536,7 +536,7 @@ class Seasons(unittest.TestCase):
 
     def test_sprites(self):
         """Every season has a hat and an outfit, with even rows and known colors."""
-        path = os.path.join(os.path.dirname(WINDOWS), "plasma", "org.corico.claudito", "contents", "code", "sprites.js")
+        path = os.path.join(WINDOWS, "qml", "buddy", "sprites.js")
         with open(path, encoding="utf-8") as f:
             text = f.read()
         hats, outfits = text.split("var OUTFITS")

@@ -40,7 +40,7 @@ WHEELS = (("PySide6_Essentials==6.12.0", "c9a95102aa23c1f86516a30d5a9be37552d324
 
 # What of the repository goes in (from git, so nothing else slips in).
 SOURCES = ("LICENSE", "README.md", "README.es.md", "claudito-hook", "claudito-statusline", "claudito-usage",
-           "plasma", "windows")
+           "windows")
 LEFT_OUT = ("windows/tests/", "windows/instalar.bat", "windows/reiniciar.bat", "windows/.gitignore")
 
 # What of PySide6 goes in.

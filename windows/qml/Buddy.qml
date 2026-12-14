@@ -1,10 +1,11 @@
 import QtQuick
 import QtQuick.Window
 
-// The same Character.qml, strings and hats as the KDE Plasma widget.
-import "../../plasma/org.corico.claudito/contents/ui"
-import "../../plasma/org.corico.claudito/contents/code/strings.js" as S
-import "../../plasma/org.corico.claudito/contents/code/hats.js" as Hats
+// Character.qml, its strings and hats: the same as in Claudito for KDE Plasma
+// (github.com/coricogit/claudito-plasma), kept in qml/buddy.
+import "buddy"
+import "buddy/strings.js" as S
+import "buddy/hats.js" as Hats
 
 // Claudito on the Windows desktop: a frameless, transparent window with the
 // buddy of the session that matters most, the other sessions beside it, its

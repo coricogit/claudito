@@ -4,7 +4,7 @@ Un muñequito en pixel art en tu escritorio de Windows que muestra lo que está
 haciendo [Claude Code](https://claude.com/claude-code), con un sombrero o casco
 distinto para cada tipo de trabajo.
 
-*[Read in English](README.md)* · ¿Usas KDE Plasma? Mira [plasma/README.es.md](plasma/README.es.md).
+*[Read in English](README.md)* · ¿Usas KDE Plasma? Mira [claudito-plasma](https://github.com/coricogit/claudito-plasma). En Omarchy: [omarchy-claudito](https://github.com/coricogit/omarchy-claudito).
 
 | Claude Code está… | Sombrero | Animación |
 |---|---|---|
@@ -249,16 +249,18 @@ conversación.
 
 ## Cómo funciona
 
-La versión de Windows comparte el código con la de KDE Plasma en lugar de
-copiarlo:
+El hook, la línea de estado y los datos de uso de Claude Code son scripts de
+Python escritos para Linux, los mismos que en [Claudito para KDE Plasma](https://github.com/coricogit/claudito-plasma);
+Windows los ejecuta a través de `windows\compat.py`. El pixel art también viene
+de los widgets de Plasma, guardado en `windows\qml\buddy` y `windows\qml\usage`:
 
-| Pieza | Archivo de Windows | Código compartido que usa |
+| Pieza | Archivo de Windows | Código que usa |
 |---|---|---|
 | Hook | `windows\claudito_hook.py` | `claudito-hook` |
 | Línea de estado | `windows\claudito_statusline.py` | `claudito-statusline` |
 | Datos de uso | dentro de la aplicación, en un hilo | `claudito-usage` |
-| Ventana del muñeco | `windows\qml\Buddy.qml` | `plasma/.../Character.qml`, `hats.js`, `sprites.js`, `strings.js` |
-| Panel de uso | `windows\qml\UsagePanel.qml` | `plasma/.../MiniClaudito.qml`, `strings.js` de uso |
+| Ventana del muñeco | `windows\qml\Buddy.qml` | `qml\buddy\Character.qml`, `hats.js`, `sprites.js`, `strings.js` |
+| Panel de uso | `windows\qml\UsagePanel.qml` | `qml\usage\MiniClaudito.qml`, `strings.js` |
 | Qué mostrar y avisos | `windows\activity.py` | — |
 | Límites del plan en la bandeja | `windows\limits.py` | `claudito-usage` |
 | Estaciones | `windows\seasons.py` | `Character.qml`, `sprites.js` |
