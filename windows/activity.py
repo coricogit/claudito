@@ -10,6 +10,7 @@ Two sources:
 """
 import json
 import os
+import re
 
 TOOL_MODES = {"build", "terminal", "search", "explore", "lead", "plan", "create", "work"}
 BUSY_MODES = TOOL_MODES | {"thinking", "oops", "compact"}
@@ -101,6 +102,24 @@ def read_registry(folder=None, alive=None):
                                    "project": _project(cwd),
                                    "name": d.get("name") if isinstance(d.get("name"), str) else ""}
     return out
+
+
+# Folder of a conversation of the desktop app that isn't in a project:
+# ...\Claude-Data\<app>\scratch-workspaces\<id>\<id>\scratch-2026-12-14-4d58fa
+SCRATCH = re.compile(r"scratch-\d{4}-\d{2}-\d{2}-[0-9a-f]+", re.I)
+SCRATCH_NAME = "Claude"
+
+
+def is_scratch(project):
+    return bool(SCRATCH.fullmatch(project or ""))
+
+
+def project_label(project, live):
+    """What to call a session's project: the session's own name, for a desktop
+    app conversation in a scratch folder (whose name means nothing)."""
+    if not is_scratch(project):
+        return project
+    return ((live or {}).get("name") or "").strip()[:48] or SCRATCH_NAME
 
 
 def _project(cwd):
@@ -277,7 +296,7 @@ class Tracker:
                 "mode": mode,
                 "tool": str(s.get("tool") or ""),
                 "detail": str(s.get("detail") or ""),
-                "project": str(s.get("project") or ""),
+                "project": project_label(str(s.get("project") or ""), live),
                 "ts": _number(s.get("ts")),
                 "turn": _number(s.get("turn")),
                 "session": sid,

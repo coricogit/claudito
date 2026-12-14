@@ -95,6 +95,8 @@ def _load_usage():
         cwd = (cwd or "").rstrip("/\\")
         if not cwd:
             return "?"
+        if "scratch-workspaces" in cwd.replace("/", "\\").lower().split("\\"):
+            return "Claude"   # a conversation of the desktop app outside any project
         if cwd not in roots:
             d, found = cwd, None
             while True:

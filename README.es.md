@@ -229,10 +229,18 @@ haciendo Claude; debajo, dos pestañas (teclas **1** y **2**; **Esc** lo cierra)
 
 Y en las dos, un botón para abrir tu página de uso en claude.ai. Se cierra al hacer clic fuera. Todo sale de archivos que Claude Code guarda en
 tu ordenador (`~/.claude.json` y los historiales de sesión de
-`~/.claude\projects`); no se envía nada de eso a ningún sitio. Los límites del plan y
-la sesión llegan por la línea de estado de Claude Code, que se ejecuta en la terminal
-pero no en la pestaña Code de la aplicación de escritorio de Claude: aparecen
-cuando una sesión de terminal los comunica.
+`~/.claude\projects`); no se envía nada de eso a ningún sitio. La sesión y los límites del plan llegan por la línea de estado de Claude Code,
+que se ejecuta en la terminal pero no en la pestaña Code de la aplicación de
+escritorio de Claude. Si llevas más de 5 minutos sin línea de estado (porque
+solo usas la app), Claudito pide los límites a Anthropic, igual que `/usage`,
+con la sesión que Claude Code guarda en `~/.claude\.credentials.json`: como
+mucho una vez cada 5 minutos, solo esa consulta y sin renovar nunca el token
+por su cuenta. Se desactiva con *Límites del plan desde Anthropic* en el menú
+de la bandeja.
+
+Con la app de escritorio, las sesiones que trabajan en un *worktree* llevan el
+nombre de su repositorio y las conversaciones fuera de un proyecto, el de la
+conversación.
 
 ## Cómo funciona
 

@@ -40,6 +40,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon  # noqa: E402
 import insights  # noqa: E402
 import install  # noqa: E402  (autostart helpers)
 import limits  # noqa: E402
+import planusage  # noqa: E402
 import seasons  # noqa: E402
 import tray_sprites  # noqa: E402
 import updater  # noqa: E402
@@ -57,6 +58,7 @@ TEXT = {
         "onTop": "Always on top",
         "hideFull": "Hide behind full-screen apps",
         "hideGames": "Hide in games (also windowed)",
+        "askLimits": "Plan limits from Anthropic (desktop app)",
         "notifyLimit": "Before reaching the limit",
         "toastLimit": "Close to Claude's 5-hour limit",
         "toastLimitPace": "At this pace you'll reach it at {at}, before it resets at {resets}.",
@@ -103,6 +105,7 @@ TEXT = {
         "onTop": "Siempre encima",
         "hideFull": "Ocultar con apps a pantalla completa",
         "hideGames": "Ocultar en juegos (también en ventana)",
+        "askLimits": "Límites del plan desde Anthropic (app de escritorio)",
         "notifyLimit": "Antes de llegar al límite",
         "toastLimit": "Te acercas al límite de 5 horas de Claude",
         "toastLimitPace": "A este ritmo llegarás a las {at}, antes de que se reinicie a las {resets}.",
@@ -217,6 +220,7 @@ class Backend(QObject):
         self._poll_failed = False
         # The 5-hour history for the forecast, and today's stretches of work.
         self._samples_path = os.path.join(compat.data_dir(), "limits.json")
+        self._plan = planusage.PlanUsage(os.path.join(compat.data_dir(), "plan.json"))
         self._day_path = os.path.join(compat.data_dir(), "today.json")
         self._samples = self._read_json(self._samples_path, [])
         self._day = self._read_json(self._day_path, None)
@@ -362,14 +366,25 @@ class Backend(QObject):
     def refreshUsage(self):
         if self._worker and self._worker.is_alive():
             return
-        self._worker = threading.Thread(target=self._compute_usage, daemon=True)
+        ask = self.settings.value("askLimits", True, type=bool)
+        self._worker = threading.Thread(target=self._compute_usage, args=(ask,), daemon=True)
         self._worker.start()
 
-    def _compute_usage(self):
+    def _compute_usage(self, ask=False):
         try:
             mod = compat.load_usage()
             now = time.time()
-            out = {"generated": now, "account": mod.account(), "live": mod.live()}
+            live = mod.live()
+            if ask:   # the desktop app runs no status line: ask Anthropic for the limits
+                try:
+                    saved = (live or {}).get("updated")
+                    if not (live or {}).get("limits") or not isinstance(saved, (int, float)) \
+                            or now - saved > planusage.STALE:
+                        fetched, at = self._plan.latest(now)
+                        live = planusage.merge(live, fetched, at, now)
+                except Exception:
+                    log_error("plan limits failed")
+            out = {"generated": now, "account": mod.account(), "live": live}
             out.update(mod.totals(mod.transcripts()))
             try:   # today as the transcripts tell it, also from before Claudito was open
                 out["todayFromTranscripts"] = insights.summary(
@@ -1047,6 +1062,10 @@ class Claudito(QObject):
         usage = QAction(tr("usage"), menu)
         usage.triggered.connect(lambda: (self._place_panel(), self.panel.show(), self.panel.requestActivate()))
         menu.addAction(usage)
+        ask_limits = QAction(tr("askLimits"), menu, checkable=True)
+        ask_limits.setChecked(self._flag("askLimits"))
+        ask_limits.toggled.connect(lambda on: (self.settings.setValue("askLimits", on), self.backend.refreshUsage()))
+        menu.addAction(ask_limits)
         menu.addSeparator()
 
         size_menu = menu.addMenu(tr("size"))

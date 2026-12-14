@@ -24,6 +24,7 @@ import gravity  # noqa: E402
 import insights  # noqa: E402
 import install  # noqa: E402
 import limits  # noqa: E402
+import planusage  # noqa: E402
 import seasons  # noqa: E402
 import skins  # noqa: E402
 import tray_sprites  # noqa: E402
@@ -721,6 +722,94 @@ class Focus(unittest.TestCase):
         pick = focus.pick_window(10, table, lambda p: [] if focus.skipped(p, 10, names) else wins.get(p, []))
         self.assertEqual(pick, 333)
         self.assertTrue(focus.skipped(9, 10, {9: "pwsh.exe"}))
+
+
+class DesktopApp(unittest.TestCase):
+    def test_scratch_conversation_is_named_after_the_session(self):
+        live = {"name": "hola", "since": 1, "status": "idle"}
+        self.assertEqual(activity.project_label("scratch-2026-12-14-4d58fa", live), "hola")
+        self.assertEqual(activity.project_label("scratch-2026-12-14-4d58fa", None), "Claude")
+        self.assertEqual(activity.project_label("claudito", live), "claudito")
+        state = json.dumps({"sessions": {"a": {"mode": "build", "ts": 100, "project": "scratch-2026-12-14-4d58fa"}}})
+        best, _ = activity.Tracker().update(state, {"a": {**live, "since": 50, "status": "busy",
+                                                         "desktop": True, "pid": 1}}, 101)
+        self.assertEqual(best["project"], "hola")
+
+    def test_usage_counts_scratch_folders_as_claude(self):
+        import compat
+        compat.setup_env()
+        mod = compat.load_usage()
+        path = r"C:\Users\x\AppData\Local\Claude-Data\app\scratch-workspaces\a\b\scratch-2026-12-14-4d58fa"
+        self.assertEqual(mod.project_of(path), "Claude")
+
+
+class PlanUsage(unittest.TestCase):
+    ANSWER = {"five_hour": {"utilization": 56.0, "resets_at": "2026-12-14T09:49:59.5+00:00"},
+              "seven_day": {"utilization": 80.0, "resets_at": "2026-12-15T17:59:59+00:00"},
+              "seven_day_opus": None}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+
+    def test_parse(self):
+        lims = planusage.parse(self.ANSWER)
+        self.assertEqual(lims["five_hour"]["percent"], 56.0)
+        self.assertAlmostEqual(lims["five_hour"]["resetsAt"],
+                               dt.datetime(2026, 12, 14, 9, 49, 59, 500000, dt.timezone.utc).timestamp())
+        self.assertEqual(set(lims), {"five_hour", "seven_day"})
+        self.assertEqual(planusage.parse({"five_hour": {"utilization": None}}), {})
+
+    def test_token_is_never_used_expired(self):
+        path = os.path.join(self.dir, "c.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"claudeAiOauth": {"accessToken": "t", "expiresAt": 2_000_000}}, f)
+        self.assertEqual(planusage.token(1000, path), "t")
+        self.assertIsNone(planusage.token(1990, path))   # about to expire: Claude Code refreshes it
+        self.assertIsNone(planusage.token(0, os.path.join(self.dir, "none.json")))
+
+    def test_asks_now_and_then(self):
+        asked = []
+        tok = ["t"]
+
+        def ask(t):
+            asked.append(t)
+            if len(asked) == 2:
+                raise OSError("offline")
+            return self.ANSWER
+
+        cache = os.path.join(self.dir, "plan.json")
+        p = planusage.PlanUsage(cache, ask=ask, token_of=lambda now: tok[0])
+        lims, at = p.latest(1000)
+        self.assertEqual((lims["seven_day"]["percent"], at, len(asked)), (80.0, 1000, 1))
+        p.latest(1100)
+        self.assertEqual(len(asked), 1)                     # too soon
+        lims, at = p.latest(1300)                           # fails: keeps the last answer
+        self.assertEqual((len(asked), at), (2, 1000))
+        p.latest(1300 + planusage.EVERY)
+        self.assertEqual(len(asked), 2)                     # waits longer after a failure
+        p.latest(1300 + planusage.AFTER_ERROR)
+        self.assertEqual(len(asked), 3)
+        again = planusage.PlanUsage(cache, ask=ask, token_of=lambda now: "t")   # after a restart
+        again.latest(1300 + planusage.AFTER_ERROR + 10)
+        self.assertEqual(len(asked), 3)
+        tok[0] = None
+        empty = planusage.PlanUsage(os.path.join(self.dir, "other.json"), ask=ask, token_of=lambda now: None)
+        self.assertEqual(empty.latest(5000), ({}, None))
+
+    def test_merge(self):
+        fetched = {"five_hour": {"percent": 56, "resetsAt": 9000}}
+        live = planusage.merge(None, fetched, 1000, 1010)    # the desktop app only
+        self.assertEqual((live["updated"], live["limits"]["five_hour"]["percent"], live["limitsUpdated"]),
+                         (None, 56, 1000))
+        own = {"updated": 1005, "limits": {"five_hour": {"percent": 50, "resetsAt": 9000}}}
+        self.assertEqual(planusage.merge(own, fetched, 1000, 1010)["limits"]["five_hour"]["percent"], 50)
+        old = {"updated": 100, "limits": {"five_hour": {"percent": 40, "resetsAt": 9000}}, "model": "m"}
+        merged = planusage.merge(old, fetched, 1000, 1010)
+        self.assertEqual((merged["limits"]["five_hour"]["percent"], merged["model"], merged["updated"]), (56, "m", 100))
+        self.assertIsNone(planusage.merge(None, {}, None, 1010))
+        self.assertEqual(limits.rows({"live": live}, now=1010), [("5 h", 56, 9000)])
 
 
 class SkinsAndSounds(unittest.TestCase):

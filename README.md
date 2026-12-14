@@ -220,9 +220,16 @@ then two tabs (keys **1** and **2**; **Esc** closes it).
 
 And on both, a button to open your usage page on claude.ai. It closes when you click elsewhere. Everything comes from files Claude Code
 keeps on your computer (`~/.claude.json` and the session histories in
-`~/.claude\projects`); none of it is sent anywhere. Plan limits and the session come from
-Claude Code's status line, which the terminal runs and the Code tab of the Claude
-desktop app doesn't: they show once a terminal session has reported them.
+`~/.claude\projects`); none of it is sent anywhere. The session and plan limits come from
+Claude Code's status line, which the terminal runs and the Code tab of the
+Claude desktop app doesn't. With no status line for over 5 minutes (you only
+use the app), Claudito asks Anthropic for the limits, as `/usage` does, with
+the sign-in Claude Code keeps in `~/.claude\.credentials.json`: at most once
+every 5 minutes, that request only, and it never refreshes the token itself.
+Turn it off with *Plan limits from Anthropic* in the tray menu.
+
+With the desktop app, sessions working in a *worktree* are named after their
+repository, and conversations outside a project after the conversation.
 
 ## How it works
 

@@ -99,6 +99,10 @@ Window {
   readonly property real fivePct: limitPct(five)
   readonly property real weekPct: limitPct(week)
   readonly property bool liveActive: !!(live && live.updated && now - live.updated < 120)
+  // When the limits shown were read: by the status line, or from Anthropic
+  // every few minutes when only the desktop app is in use.
+  readonly property real limitsAt: live ? (live.limitsUpdated || live.updated || 0) : 0
+  readonly property bool limitsFresh: !!limitsAt && now - limitsAt < (live && live.limitsFrom ? 900 : 120)
 
   // What Omarchy's panel says about each limit: when the 5-hour pace reaches
   // 100 % (only while it's climbing and ahead of now), and how the week goes
@@ -368,8 +372,8 @@ Window {
             }
 
             Txt {
-              visible: (!!root.five || !!root.week) && !!root.live && !root.liveActive
-              text: S.t("staleLimits").arg(root.live ? root.fmtDuration(root.now - root.live.updated) : "")
+              visible: (!!root.five || !!root.week) && !!root.limitsAt && !root.limitsFresh
+              text: S.t("staleLimits").arg(root.fmtDuration(root.now - root.limitsAt))
               font.pixelSize: root.small
               opacity: 0.6
               wrapMode: Text.Wrap
@@ -382,7 +386,7 @@ Window {
             Section { title: S.t("session") }
 
             Txt {
-              visible: !root.live
+              visible: !(root.live && root.live.updated)
               text: S.t("noSession")
               opacity: 0.7
               wrapMode: Text.Wrap
@@ -393,7 +397,7 @@ Window {
 
             ColumnLayout {
               id: session
-              visible: !!root.live
+              visible: !!(root.live && root.live.updated)
               readonly property var live: root.live || ({})
               Layout.fillWidth: true
               Layout.leftMargin: root.pad
