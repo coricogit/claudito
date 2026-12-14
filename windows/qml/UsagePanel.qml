@@ -51,7 +51,12 @@ Window {
     dayTitle: "Hoy con Claude · %1", dayNone: "Hoy todavía nada con Claude",
     perDay: "Tokens escritos por día · 14 días", gathering: "Tokens escritos por día · recopilando, %1 de %2 días",
     projects: "Proyectos con más uso · 30 días", models: "Modelos · 30 días",
-    noLimits: "Los límites del plan y cuándo se reinician llegan desde Claude Code en una terminal (comando claude). Abre una sesión ahí y aparecerán; la pestaña Code de la app de escritorio no los comparte."
+    noLimits: "Los límites del plan y cuándo se reinician llegan desde Claude Code en una terminal (comando claude). Abre una sesión ahí y aparecerán; la pestaña Code de la app de escritorio no los comparte.",
+    limitsProblem: "Anthropic no da los límites desde hace %1: %2",
+    problem_signin: "no acepta el inicio de sesión. Abre Claude Code para que lo renueve.",
+    problem_server: "responde con un error. Claudito lo sigue intentando.",
+    problem_answer: "su respuesta ha cambiado y Claudito no la entiende. Busca una versión nueva.",
+    problem_offline: "no hay conexión. Claudito lo sigue intentando."
   } : {
     tabNow: "Now", tabActivity: "Activity",
     beforeShort: "100 % at %1, before the reset", afterShort: "100 % at %1, after the reset",
@@ -61,7 +66,12 @@ Window {
     dayTitle: "Today with Claude · %1", dayNone: "Nothing with Claude yet today",
     perDay: "Tokens written per day · 14 days", gathering: "Tokens written per day · gathering, %1 of %2 days",
     projects: "Top projects · 30 days", models: "Models · 30 days",
-    noLimits: "Plan limits and reset times come from Claude Code in a terminal (the claude command). Start a session there and they'll show up; the Code tab of the Claude desktop app doesn't share them."
+    noLimits: "Plan limits and reset times come from Claude Code in a terminal (the claude command). Start a session there and they'll show up; the Code tab of the Claude desktop app doesn't share them.",
+    limitsProblem: "No limits from Anthropic for %1: %2",
+    problem_signin: "it refuses the sign-in. Open Claude Code so it renews it.",
+    problem_server: "it answers with an error. Claudito keeps trying.",
+    problem_answer: "its answer changed and Claudito can't read it. Look for a new version.",
+    problem_offline: "there's no connection. Claudito keeps trying."
   }
 
   property var usage: null
@@ -102,6 +112,9 @@ Window {
   // When the limits shown were read: by the status line, or from Anthropic
   // every few minutes when only the desktop app is in use.
   readonly property real limitsAt: live ? (live.limitsUpdated || live.updated || 0) : 0
+  // Asking Anthropic for the limits has failed several times in a row (planusage.py).
+  readonly property var limitsProblem: usage && usage.limitsProblem && usage.limitsProblem.since
+                                       ? usage.limitsProblem : null
   readonly property bool limitsFresh: !!limitsAt && now - limitsAt < (live && live.limitsFrom ? 900 : 120)
 
   // What Omarchy's panel says about each limit: when the 5-hour pace reaches
@@ -376,6 +389,20 @@ Window {
               text: S.t("staleLimits").arg(root.fmtDuration(root.now - root.limitsAt))
               font.pixelSize: root.small
               opacity: 0.6
+              wrapMode: Text.Wrap
+              Layout.fillWidth: true
+              Layout.leftMargin: root.pad
+              Layout.rightMargin: root.pad
+            }
+
+            Txt {
+              visible: !!root.limitsProblem
+              text: root.limitsProblem
+                    ? root.words.limitsProblem.arg(root.fmtDuration(root.now - root.limitsProblem.since))
+                        .arg(root.words["problem_" + root.limitsProblem.kind] || root.words.problem_offline)
+                    : ""
+              font.pixelSize: root.small
+              color: root.warn
               wrapMode: Text.Wrap
               Layout.fillWidth: true
               Layout.leftMargin: root.pad

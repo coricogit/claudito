@@ -375,6 +375,7 @@ class Backend(QObject):
             mod = compat.load_usage()
             now = time.time()
             live = mod.live()
+            problem = None
             if ask:   # the desktop app runs no status line: ask Anthropic for the limits
                 try:
                     saved = (live or {}).get("updated")
@@ -382,9 +383,10 @@ class Backend(QObject):
                             or now - saved > planusage.STALE:
                         fetched, at = self._plan.latest(now)
                         live = planusage.merge(live, fetched, at, now)
+                        problem = self._plan.problem()
                 except Exception:
                     log_error("plan limits failed")
-            out = {"generated": now, "account": mod.account(), "live": live}
+            out = {"generated": now, "account": mod.account(), "live": live, "limitsProblem": problem}
             out.update(mod.totals(mod.transcripts()))
             try:   # today as the transcripts tell it, also from before Claudito was open
                 out["todayFromTranscripts"] = insights.summary(
