@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,8 @@ import planusage  # noqa: E402
 import seasons  # noqa: E402
 import skins  # noqa: E402
 import tray_sprites  # noqa: E402
+import ed25519  # noqa: E402
+import update_keys  # noqa: E402
 import updater  # noqa: E402
 
 HOOK = os.path.join(WINDOWS, "claudito_hook.py")
@@ -548,6 +551,16 @@ class Seasons(unittest.TestCase):
                 self.assertLessEqual(set("".join(rows)) - {"."}, colors, season)
 
 
+SIGNER = bytes(range(32))          # a private key for the tests only
+STRANGER = bytes(range(1, 33))     # one the installed copies don't trust
+
+
+def signature(version, setup, secret=SIGNER, signed_version=None):
+    digest = hashlib.sha256(setup).hexdigest()
+    sig = ed25519.sign(secret, updater.signed_text(signed_version or version, digest))
+    return json.dumps({"version": version, "sha256": digest, "signature": sig.hex()})
+
+
 class Updater(unittest.TestCase):
     SETUP = b"the new installer"
 
@@ -556,18 +569,29 @@ class Updater(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = os.path.join(tmp.name, "update")
         self.fetched = []
+        old = update_keys.KEYS
+        update_keys.KEYS = {"main": ed25519.public_key(SIGNER).hex()}
+        self.addCleanup(setattr, update_keys, "KEYS", old)
 
-    def release(self, version="1.2.0", asset=(), **fields):
+    def release(self, version="1.2.0", asset=(), sig=(), **fields):
         name = f"Claudito-Setup-{version}.exe"
         return {"tag_name": "v" + version, "draft": False, "prerelease": False, "assets": [
             {"name": name, "digest": "sha256:" + hashlib.sha256(self.SETUP).hexdigest(),
-             "browser_download_url": f"{updater.DOWNLOADS}v{version}/{name}", **dict(asset)}], **fields}
+             "browser_download_url": f"{updater.DOWNLOADS}v{version}/{name}", **dict(asset)},
+            {"name": name + ".sig", "browser_download_url": f"{updater.DOWNLOADS}v{version}/{name}.sig",
+             **dict(sig)}], **fields}
 
-    def fetch(self, release, setup=SETUP):
+    def fetch(self, release, setup=SETUP, sig=None):
         def fetch(url, path):
             self.fetched.append(url)
+            if url == updater.LATEST:
+                data = json.dumps(release).encode()
+            elif url.endswith(".sig"):
+                data = (sig if sig is not None else signature(release["tag_name"][1:], self.SETUP)).encode()
+            else:
+                data = setup
             with open(path, "wb") as f:
-                f.write(json.dumps(release).encode() if url == updater.LATEST else setup)
+                f.write(data)
         return fetch
 
     def newer(self, release, current="1.1.0"):
@@ -588,6 +612,8 @@ class Updater(unittest.TestCase):
                         self.release(asset={"browser_download_url": other}), self.release(draft=True),
                         self.release(prerelease=True), {**self.release(), "assets": None},
                         {**self.release(), "assets": [1]}, {**self.release(), "tag_name": None},
+                        {**self.release(), "assets": self.release()["assets"][:1]},   # not signed
+                        self.release(sig={"browser_download_url": other + ".sig"}),
                         [], None, {"message": "rate limit"}):
             self.assertIsNone(self.newer(release), release)
         self.assertIsNone(updater.newer_release("<html>", "1.1.0"))
@@ -596,14 +622,38 @@ class Updater(unittest.TestCase):
         version, path, digest = updater.download("1.1.0", self.dir, fetch=self.fetch(self.release()))
         self.assertEqual((version, updater.sha256(path)), ("1.2.0", digest))
         updater.download("1.1.0", self.dir, fetch=self.fetch(self.release()))
-        self.assertEqual(len(self.fetched), 3)   # the installer, only once
+        self.assertEqual(len(self.fetched), 5)   # the installer, only once
         self.assertIsNone(updater.download("1.2.0", self.dir, fetch=self.fetch(self.release())))
         self.assertFalse(os.path.exists(self.dir))
+
+    def test_signature(self):
+        version, digest = "1.2.0", hashlib.sha256(self.SETUP).hexdigest()
+        self.assertTrue(updater.signature_ok(signature(version, self.SETUP), version, digest))
+        for text in (signature(version, self.SETUP, STRANGER),                  # a key nobody trusts
+                     signature(version, self.SETUP, signed_version="1.1.0"),    # another version's
+                     signature(version, b"another installer"),                  # another file's
+                     "", "{}", "[]", '{"signature": "zz"}', '{"signature": ""}'):
+            self.assertFalse(updater.signature_ok(text, version, digest), text)
+        self.assertFalse(updater.signature_ok(signature(version, self.SETUP), version, digest, keys={}))
+        backup = {"main": ed25519.public_key(STRANGER).hex(), "backup": ed25519.public_key(SIGNER).hex()}
+        self.assertTrue(updater.signature_ok(signature(version, self.SETUP), version, digest, keys=backup))
+
+    def test_not_signed_by_us(self):
+        for sig in (signature("1.2.0", self.SETUP, STRANGER), "not json", "x" * 10_000):
+            shutil.rmtree(self.dir, ignore_errors=True)
+            self.fetched.clear()
+            with self.assertRaises(ValueError):
+                updater.download("1.1.0", self.dir, fetch=self.fetch(self.release(), sig=sig))
+            self.assertEqual(len(self.fetched), 2)   # the installer isn't even downloaded
+        update_keys.KEYS = {}
+        shutil.rmtree(self.dir, ignore_errors=True)
+        with self.assertRaises(ValueError):          # no keys: no updates
+            updater.download("1.1.0", self.dir, fetch=self.fetch(self.release()))
 
     def test_wrong_file(self):
         with self.assertRaises(ValueError):
             updater.download("1.1.0", self.dir, fetch=self.fetch(self.release(), b"something else"))
-        self.assertEqual(os.listdir(self.dir), ["latest.json"])
+        self.assertEqual(sorted(os.listdir(self.dir)), ["latest.json", "signature.json"])
 
     def test_changed_after_downloading(self):
         _, path, digest = updater.download("1.1.0", self.dir, fetch=self.fetch(self.release()))
@@ -632,6 +682,91 @@ class Updater(unittest.TestCase):
             with open(os.path.join(self.dir, name), "w", newline="") as f:
                 f.write(text)
         self.assertEqual(updater.installed_version(self.dir), "1.1.0")
+
+
+class Signing(unittest.TestCase):
+    # RFC 8032, 7.1, tests 1 and 2: (private key, public key, message, signature)
+    VECTORS = (
+        ("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+         "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+         "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+        ("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+         "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+         "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"),
+    )
+
+    @staticmethod
+    def sign_tool():
+        import importlib.util
+        path = os.path.join(os.path.dirname(WINDOWS), "installer", "sign.py")
+        spec = importlib.util.spec_from_file_location("claudito_sign", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_rfc8032(self):
+        for secret, public, message, sig in self.VECTORS:
+            secret, public, message, sig = map(bytes.fromhex, (secret, public, message, sig))
+            self.assertEqual(ed25519.public_key(secret), public)
+            self.assertEqual(ed25519.sign(secret, message), sig)
+            self.assertTrue(ed25519.verify(public, message, sig))
+            self.assertFalse(ed25519.verify(public, message + b"!", sig))
+            for i in (0, 31, 32, 63):
+                bad = bytearray(sig)
+                bad[i] ^= 1
+                self.assertFalse(ed25519.verify(public, message, bytes(bad)), i)
+
+    def test_rejects_odd_signatures(self):
+        secret, public, message, sig = map(bytes.fromhex, self.VECTORS[0])
+        s = int.from_bytes(sig[32:], "little")
+        malleable = sig[:32] + (s + ed25519.L).to_bytes(32, "little")   # same signature, S + L
+        self.assertFalse(ed25519.verify(public, message, malleable))
+        self.assertFalse(ed25519.verify(public, message, sig[:63]))
+        self.assertFalse(ed25519.verify(b"\xff" * 32, message, sig))      # not a point
+        self.assertFalse(ed25519.verify(public[:31], message, sig))
+        self.assertFalse(ed25519.verify("text", message, sig))
+
+    def test_key_file(self):
+        tool = self.sign_tool()
+        text = tool.lock(SIGNER, "correct horse battery")
+        self.assertNotIn(SIGNER.hex(), text)
+        self.assertEqual(tool.unlock(text, "correct horse battery"), SIGNER)
+        with self.assertRaises(ValueError):
+            tool.unlock(text, "wrong horse battery")
+        changed = json.loads(text)
+        changed["public"] = ed25519.public_key(STRANGER).hex()
+        with self.assertRaises(ValueError):
+            tool.unlock(json.dumps(changed), "correct horse battery")
+
+    def test_signature_file_is_what_the_updater_reads(self):
+        tool = self.sign_tool()
+        digest = hashlib.sha256(b"setup").hexdigest()
+        text = tool.signature_file(SIGNER, "1.2.0", digest)
+        keys = {"main": ed25519.public_key(SIGNER).hex()}
+        self.assertTrue(updater.signature_ok(text, "1.2.0", digest, keys=keys))
+        self.assertFalse(updater.signature_ok(text, "1.2.1", digest, keys=keys))
+
+    def test_passphrase_file(self):
+        tool = self.sign_tool()
+        with tempfile.TemporaryDirectory() as d:
+            both, one = os.path.join(d, "both.txt"), os.path.join(d, "one.txt")
+            with open(both, "w", encoding="utf-8") as f:
+                f.write("main.key: a b: c\nbackup.key: xyz\n")
+            with open(one, "w", encoding="utf-8") as f:
+                f.write("just this one\n")
+            self.assertEqual(tool.passphrase_from(both, r"C:\k\main.key"), "a b: c")
+            self.assertEqual(tool.passphrase_from(both, "backup.key"), "xyz")
+            self.assertEqual(tool.passphrase_from(one, "main.key"), "just this one")
+            with self.assertRaises(SystemExit):
+                tool.passphrase_from(both, "other.key")
+
+    def test_keys_module(self):
+        tool = self.sign_tool()
+        text = tool.keys_module({"main": "aa", "backup": "bb"})
+        found = {}
+        exec(compile(text, "update_keys.py", "exec"), found)
+        self.assertEqual(found["KEYS"], {"main": "aa", "backup": "bb"})
+        self.assertIn("installer/sign.py keygen", text)   # the rest of the file stays
 
 
 class Settings(unittest.TestCase):

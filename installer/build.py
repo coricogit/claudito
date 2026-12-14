@@ -151,6 +151,11 @@ def main():
     with open(os.path.join(HERE, "version.txt"), encoding="ascii") as f:
         version = f.read().strip()
     say("Claudito " + version)
+    sys.path.insert(0, os.path.join(ROOT, "windows"))
+    import update_keys
+    if not update_keys.KEYS:
+        sys.exit("windows/update_keys.py has no keys: this version would refuse every update after it.\n"
+                 "Make them with: py installer\\sign.py keygen")
     fresh(STAGE)
     stage_claudito()
     copy(os.path.join(HERE, "version.txt"), os.path.join(STAGE, "version.txt"))
