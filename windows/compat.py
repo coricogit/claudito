@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 IS_WINDOWS = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000
+LOCK_TIMEOUT = 60   # seconds fcntl.flock() waits for the lock before giving up
 
 
 def setup_env():
@@ -215,7 +216,18 @@ def _install_fcntl_shim():
         elif op & m.LOCK_NB:
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         else:
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)   # retries for ~10 s, then OSError
+            # LK_LOCK gives up after ~10 s, and the hook would lose its event
+            # when many sessions and subagents report at once. Hooks run async,
+            # so waiting longer costs nothing; a stuck lock still ends.
+            deadline = time.monotonic() + LOCK_TIMEOUT
+            while True:
+                try:
+                    return msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    time.sleep(0.02)
 
     m.flock = flock
     sys.modules["fcntl"] = m

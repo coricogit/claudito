@@ -12,6 +12,7 @@ sign it out); it waits for Claude Code to do it.
 import datetime as dt
 import json
 import os
+import re
 import time
 
 URL = "https://api.anthropic.com/api/oauth/usage"
@@ -55,8 +56,11 @@ def token(now, path=None):
 
 
 def _when(text):
+    # Before 3.11 fromisoformat() wants 0, 3 or 6 digits of a second, and
+    # Anthropic sends any number ("09:49:59.5+00:00").
+    text = re.sub(r"(\.\d+)", lambda m: (m.group(1) + "000000")[:7], str(text).replace("Z", "+00:00"), count=1)
     try:
-        return dt.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+        return dt.datetime.fromisoformat(text).timestamp()
     except ValueError:
         return None
 
