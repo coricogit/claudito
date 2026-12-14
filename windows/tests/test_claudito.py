@@ -1253,5 +1253,42 @@ class DayFromTranscripts(unittest.TestCase):
             self.assertEqual(daylog.today([p], now)["spans"], [])
 
 
+@unittest.skipUnless(os.name == "nt", "the fcntl shim is for Windows")
+class FlockShim(unittest.TestCase):
+    def setUp(self):
+        import compat
+        compat._install_fcntl_shim()
+        import fcntl
+        self.compat, self.fcntl = compat, fcntl
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "lock")
+
+    def test_waits_for_the_lock(self):
+        import threading
+        fcntl = self.fcntl
+        with open(self.path, "w") as a, open(self.path, "w") as b:
+            fcntl.flock(a, fcntl.LOCK_EX)
+            with self.assertRaises(OSError):
+                fcntl.flock(b, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            timer = threading.Timer(0.3, lambda: fcntl.flock(a, fcntl.LOCK_UN))
+            timer.start()
+            start = time.monotonic()
+            fcntl.flock(b, fcntl.LOCK_EX)   # blocks until the other lets go
+            self.assertGreaterEqual(time.monotonic() - start, 0.2)
+            timer.join()
+            fcntl.flock(b, fcntl.LOCK_UN)
+
+    def test_gives_up_in_the_end(self):
+        fcntl = self.fcntl
+        old, self.compat.LOCK_TIMEOUT = self.compat.LOCK_TIMEOUT, 0.2
+        self.addCleanup(setattr, self.compat, "LOCK_TIMEOUT", old)
+        with open(self.path, "w") as a, open(self.path, "w") as b:
+            fcntl.flock(a, fcntl.LOCK_EX)
+            with self.assertRaises(OSError):
+                fcntl.flock(b, fcntl.LOCK_EX)
+            fcntl.flock(a, fcntl.LOCK_UN)
+
+
 if __name__ == "__main__":
     unittest.main()
