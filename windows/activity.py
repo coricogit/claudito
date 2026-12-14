@@ -44,14 +44,35 @@ def sessions_dir():
     return os.path.join(config, "sessions")
 
 
+def sessions_dirs():
+    """Every folder where a Claude Code keeps its running sessions: the usual
+    one (the terminal, and the desktop app's Code tab, which shares it), and
+    a CLAUDE_CONFIG_DIR of its own if one is set apart."""
+    home = os.path.join(os.path.expanduser("~"), ".claude", "sessions")
+    out = []
+    for d in (sessions_dir(), home):
+        if d not in out and os.path.isdir(d):
+            out.append(d)
+    return out
+
+
 def _number(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
 
 
 def read_registry(folder=None, alive=None):
-    """{session id: {"status", "since", "desktop"}} of the sessions running now, or None
-    if this Claude Code doesn't keep them."""
-    folder = folder or sessions_dir()
+    """{session id: {"status", "since", "desktop", "pid", "project", "name"}} of the
+    sessions running now, or None if this Claude Code doesn't keep them."""
+    if folder is None:
+        folders = sessions_dirs()
+        if not folders:
+            return None
+        out = {}
+        for d in folders:
+            for sid, s in (read_registry(d, alive) or {}).items():
+                if sid not in out or s["since"] >= out[sid]["since"]:
+                    out[sid] = s
+        return out
     alive = alive or process_alive
     try:
         names = os.listdir(folder)
@@ -74,9 +95,36 @@ def read_registry(folder=None, alive=None):
         since = _number(d.get("statusUpdatedAt")) / 1000
         old = out.get(d["sessionId"])
         if not old or since >= old["since"]:
+            cwd = d.get("cwd") if isinstance(d.get("cwd"), str) else ""
             out[d["sessionId"]] = {"status": d.get("status"), "since": since,
-                                   "desktop": d.get("entrypoint") in DESKTOP, "pid": int(stem)}
+                                   "desktop": d.get("entrypoint") in DESKTOP, "pid": int(stem),
+                                   "project": _project(cwd),
+                                   "name": d.get("name") if isinstance(d.get("name"), str) else ""}
     return out
+
+
+def _project(cwd):
+    """The folder's name, or its repository's if it is a git worktree (the
+    desktop app's Code tab runs each session in one)."""
+    cwd = cwd.rstrip("\\/")
+    if not cwd:
+        return ""
+    from compat import main_repo
+    return os.path.basename(main_repo(cwd) or cwd)
+
+
+# What a session's status in the registry means, for one the hook hasn't told about.
+REGISTRY_MODES = {"busy": "thinking", "waiting": "waiting", "idle": "idle"}
+
+
+def from_registry(live):
+    """A state.json-like entry for a running session the hook knows nothing of:
+    one started before Claudito's hooks were installed, or by a Claude Code
+    that doesn't run them. It shows what Claude Code itself says it's doing."""
+    mode = REGISTRY_MODES.get(live.get("status"), "idle")
+    return {"mode": mode, "tool": "", "detail": "", "project": live.get("project") or "",
+            "ts": live.get("since") or 0, "turn": live.get("since") if mode == "thinking" else 0,
+            "registry": True}
 
 
 def process_alive(pid, started=None):
@@ -136,6 +184,10 @@ def session_mode(s, now, live=None, gone=False):
         return "waiting"
     if raw in BUSY_MODES and stopped:         # Esc: no Stop event
         return _resting(now - live["since"])
+    if raw in ("idle", "done", "wake", "sleep") and moved_on and status == "busy":
+        return "thinking"                     # at work again, though no hook said so
+    if raw in ("idle", "done", "wake", "sleep") and moved_on and status == "waiting":
+        return "waiting"
     if raw == "done":
         return "done" if age < DONE_SECONDS else _resting(age)
     if raw == "wake":
@@ -207,6 +259,11 @@ class Tracker:
             sessions = {}
         for sid in registry or ():
             self.seen[sid] = now
+        # Running sessions the hook never told about still count.
+        sessions = dict(sessions)
+        for sid, live in (registry or {}).items():
+            if sid not in sessions:
+                sessions[sid] = from_registry(live)
 
         views = {}
         for sid, s in sessions.items():

@@ -63,6 +63,39 @@ def same_dir(a, b):
     return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
+def main_repo(d):
+    """The folder of the repository a git worktree belongs to, if `d` is the
+    top of one (its .git is a file: "gitdir: <repo>/.git/worktrees/<name>"),
+    else None. The Code tab of the Claude desktop app runs each session in a
+    worktree with a made-up name; the project is still the repository."""
+    try:
+        with open(os.path.join(d, ".git"), encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:   # no .git, or a folder: a plain repository
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    gitdir = os.path.normpath(os.path.join(d, line[7:].strip()))
+    parent = os.path.dirname(gitdir)
+    if os.path.basename(parent) != "worktrees":
+        return None   # a submodule: the project is the folder itself
+    return os.path.dirname(os.path.dirname(parent))
+
+
+def folder_project(d):
+    """The name of a session folder: its repository's, if it is a worktree."""
+    d = os.path.normpath(d)
+    probe = d
+    while True:
+        if os.path.exists(os.path.join(probe, ".git")):
+            repo = main_repo(probe)
+            return os.path.basename(repo) if repo else os.path.basename(d) or d
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return os.path.basename(d) or d
+        probe = parent
+
+
 def project_name(cwd, old):
     """The project of the session. The folder it started in, not the current
     one, which moves around as Claude works. Sessions started in the home
@@ -73,11 +106,11 @@ def project_name(cwd, old):
     if not root:
         return old
     if not same_dir(root, home):
-        return os.path.basename(os.path.normpath(root)) or root
+        return folder_project(root)
     d = os.path.normpath(cwd) if cwd else home
     while not same_dir(d, home):
         if os.path.exists(os.path.join(d, ".git")):
-            return os.path.basename(d)
+            return os.path.basename(main_repo(d) or d)
         parent = os.path.dirname(d)
         if parent == d:
             break

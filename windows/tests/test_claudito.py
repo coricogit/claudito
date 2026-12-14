@@ -126,6 +126,22 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.project(os.path.join(a, "src", "deep"), root=a), "proj")
         self.assertEqual(self.project(a + os.sep), "proj")   # older Claude Code: no variable
 
+    def test_project_of_a_worktree_is_its_repository(self):
+        # The desktop app's Code tab: each session in a worktree with a made-up name.
+        repo = os.path.join(self.dir, "myrepo")
+        wt = os.path.join(repo, ".claude", "worktrees", "brave-otter-1a2b")
+        os.makedirs(os.path.join(repo, ".git", "worktrees", "brave-otter-1a2b"))
+        os.makedirs(os.path.join(wt, "src"))
+        with open(os.path.join(wt, ".git"), "w", encoding="utf-8") as f:
+            f.write("gitdir: " + os.path.join(repo, ".git", "worktrees", "brave-otter-1a2b") + "\n")
+        self.assertEqual(self.project(wt, root=wt), "myrepo")
+        self.assertEqual(self.project(os.path.join(wt, "src"), root=wt), "myrepo")
+        sub = os.path.join(self.dir, "plain", "lib")
+        os.makedirs(sub)
+        with open(os.path.join(sub, ".git"), "w", encoding="utf-8") as f:
+            f.write("gitdir: ../.git/modules/lib\n")   # a submodule stays itself
+        self.assertEqual(self.project(sub, root=sub), "lib")
+
     def test_project_of_a_session_started_at_home(self):
         home = os.path.join(self.dir, "someone")
         repo, other = os.path.join(home, "src", "repo"), os.path.join(home, "notes")
@@ -351,10 +367,35 @@ class Registry(unittest.TestCase):
             put("4.json", "[]")
             put("5.secret.key", "x")
             got = activity.read_registry(d, alive=lambda pid, started: pid != 2)
-            self.assertEqual(got, {"a": {"status": "busy", "since": 5.0, "desktop": False, "pid": 1}})
+            self.assertEqual(got, {"a": {"status": "busy", "since": 5.0, "desktop": False, "pid": 1,
+                                         "project": "", "name": ""}})
+            put("1.json", json.dumps({"sessionId": "a", "status": "busy", "cwd": "C:\\Users\\x\\proyectos\\web\\",
+                                      "name": "Arreglar el login"}))
+            got = activity.read_registry(d, alive=lambda pid, started: pid == 1)["a"]
+            self.assertEqual((got["project"], got["name"]), ("web", "Arreglar el login"))
             put("1.json", json.dumps({"sessionId": "a", "entrypoint": "claude-desktop"}))
             self.assertTrue(activity.read_registry(d, alive=lambda pid, started: pid == 1)["a"]["desktop"])
         self.assertIsNone(activity.read_registry(os.path.join(d, "nope")))
+
+    def test_session_without_hook_events_still_shows(self):
+        """A session started before the hooks (or by a Claude Code that doesn't
+        run them) is followed through the registry alone."""
+        t = activity.Tracker()
+        live = {"x": {"status": "busy", "since": NOW - 3, "desktop": True, "pid": 7, "project": "web", "name": ""}}
+        view, views = t.update("", live, NOW)
+        self.assertEqual((view["mode"], view["project"], view["desktop"]), ("thinking", "web", True))
+        live["x"].update(status="waiting", since=NOW - 1)
+        self.assertEqual(t.update("", live, NOW)[0]["mode"], "waiting")
+        live["x"].update(status="idle", since=NOW - 1)
+        self.assertEqual(t.update("", live, NOW)[0]["mode"], "idle")
+        live["x"].update(since=NOW - activity.IDLE_SECONDS - 1)
+        self.assertEqual(t.update("", live, NOW)[0]["mode"], "sleep")
+
+    def test_registry_wakes_a_resting_session(self):
+        """The hook said it was done, then Claude Code got busy with no event."""
+        state = json.dumps({"sessions": {"x": {"mode": "done", "ts": NOW - 60}}})
+        live = {"x": {"status": "busy", "since": NOW - 2, "desktop": False, "pid": 7, "project": "", "name": ""}}
+        self.assertEqual(activity.Tracker().update(state, live, NOW)[0]["mode"], "thinking")
 
     def test_process_alive(self):
         self.assertTrue(activity.process_alive(os.getpid()))
@@ -470,10 +511,20 @@ class Seasons(unittest.TestCase):
         self.assertIn("AR", seasons.SOUTHERN)
         self.assertNotIn("MX", seasons.SOUTHERN)
 
+    def test_holidays(self):
+        on = lambda m, d, country="MX": seasons.holiday_on(dt.date(2026, m, d), country)
+        for m, d, want in ((12, 13, "christmas"), (12, 1, "christmas"), (1, 6, "christmas"), (1, 7, ""),
+                           (11, 30, ""), (10, 31, "halloween"), (10, 23, ""), (11, 2, "muertos"),
+                           (11, 3, ""), (2, 14, "valentine"), (9, 16, "patrias"), (7, 4, "")):
+            self.assertEqual(on(m, d), want, (m, d))
+        self.assertEqual(on(9, 16, "ES"), "")          # Mexico's only
+        self.assertEqual(on(11, 1, "US"), "")          # the Day of the Dead, where it's kept
+        self.assertEqual(on(12, 25, "AR"), "christmas")
+
     def test_tray_sprites(self):
         for sprites, top, last in ((tray_sprites.HATS, tray_sprites.HAT_TOP, 0),
                                    (tray_sprites.OUTFITS, tray_sprites.OUTFIT_TOP, 10)):
-            self.assertEqual(set(sprites), set(seasons.SEASONS))
+            self.assertEqual(set(sprites), set(seasons.SEASONS) | set(seasons.HOLIDAY_NAMES))
             for season, sprite in sprites.items():
                 self.assertEqual({len(r) for r in sprite[1]}, {16}, season)
                 self.assertEqual(top + len(sprite[1]) - 1, last, season)
@@ -486,7 +537,7 @@ class Seasons(unittest.TestCase):
             text = f.read()
         hats, outfits = text.split("var OUTFITS")
         for part in (hats, outfits.split("\n}\n")[0]):
-            for season in seasons.SEASONS:
+            for season in seasons.SEASONS + seasons.HOLIDAY_NAMES:
                 m = re.search(r"\n  %s: \{(.*?)\n  \}" % season, part, re.S)
                 self.assertTrue(m, season)
                 colors = set(re.findall(r"(\w): \"#", m[1].split("palette", 1)[1]))
@@ -660,6 +711,16 @@ class Focus(unittest.TestCase):
         self.assertIsNone(focus.pick_window(99, table, lambda p: wins.get(p, [])))
         loop = {1: (2, "a"), 2: (1, "b")}
         self.assertIsNone(focus.pick_window(1, loop, lambda p: []))
+
+
+    def test_desktop_app_window(self):
+        # The Code tab's claude.exe runs under the desktop app, also claude.exe.
+        table = {10: (9, "claude.exe"), 9: (8, "claude.exe"), 8: (1, "claude.exe"), 1: (0, "explorer.exe")}
+        names = {p: n for p, (_, n) in table.items()}
+        wins = {8: [333], 10: [444]}
+        pick = focus.pick_window(10, table, lambda p: [] if focus.skipped(p, 10, names) else wins.get(p, []))
+        self.assertEqual(pick, 333)
+        self.assertTrue(focus.skipped(9, 10, {9: "pwsh.exe"}))
 
 
 class SkinsAndSounds(unittest.TestCase):

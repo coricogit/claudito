@@ -105,6 +105,7 @@ def _load_usage():
                 if not parent or parent == d:   # "/" or "C:\"
                     break
                 d = parent
+            found = (found and main_repo(found)) or found
             roots[cwd] = os.path.basename((found or cwd).rstrip("/\\")) or cwd
         return roots[cwd]
 
@@ -124,6 +125,22 @@ def _load_usage():
 
     mod.account = account
     return mod
+
+
+def main_repo(d):
+    """The repository a git worktree at `d` belongs to, or None (same as in
+    claudito-hook): the Claude desktop app's sessions run in worktrees."""
+    try:
+        with open(os.path.join(d, ".git"), encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    parent = os.path.dirname(os.path.normpath(os.path.join(d, line[7:].strip())))
+    if os.path.basename(parent) != "worktrees":
+        return None
+    return os.path.dirname(os.path.dirname(parent))
 
 
 PLAN_NAMES = {"claude_pro": "pro", "claude_max": "max", "claude_team": "team",

@@ -26,6 +26,32 @@ HATS = {
         "......ttttt.....",
         "....ttTttTttt...",
         "..wgwgwgwgwgwgw.")),
+    # Special dates (seasons.HOLIDAYS).
+    "christmas": ({"r": "#E03131", "w": "#F8F9FA"}, (
+        "............ww..",
+        "........rrrrw...",
+        ".....rrrrrrr....",
+        "..wwwwwwwwwwwww.")),
+    "halloween": ({"k": "#212529", "o": "#F76707"}, (
+        "..........k.....",
+        ".........kkk....",
+        ".......kooooo...",
+        "..kkkkkkkkkkkkk.")),
+    "muertos": ({"o": "#F76707", "y": "#FCC419", "g": "#2F9E44", "p": "#E64980"}, (
+        "................",
+        "...o....y....p..",
+        "..oyo..yoy..pyp.",
+        "..gogggyoygggpg.")),
+    "valentine": ({"r": "#E03131", "k": "#C2255C"}, (
+        "...r.r.....r.r..",
+        "...rrr.....rrr..",
+        "....k.......k...",
+        "..kkkkkkkkkkkkk.")),
+    "patrias": ({"s": "#E9D8A6", "S": "#C9B37E", "k": "#8A7440", "g": "#2F9E44", "w": "#F8F9FA", "r": "#E03131"}, (
+        "......kkkk......",
+        ".....kgwrk......",
+        "...kkkkkkkkk....",
+        ".kSsSsSsSsSsSsk.")),
 }
 
 OUTFITS = {
@@ -45,6 +71,26 @@ OUTFITS = {
         ".rrwwrrwwrrwwrr.",
         ".dddddddddddddd.",
         ".........drrd...")),
+    "christmas": ({"G": "#2B8A3E", "g": "#69DB7C", "r": "#E03131", "w": "#F8F9FA", "y": "#FFD43B"}, (
+        ".GGGGGGyGGGGGGG.",
+        ".GwGGGgggGGGwGG.",
+        ".rwrwrwrwrwrwrw.")),
+    "halloween": ({"o": "#F76707", "k": "#212529"}, (
+        ".oooooooooooooo.",
+        ".ooookoooookooo.",
+        ".oooookkkkkoooo.")),
+    "muertos": ({"k": "#212529", "w": "#F8F9FA", "r": "#E03131"}, (
+        ".kkkkkkrrrkkkkk.",
+        ".kkwwkkwwkkwwkk.",
+        ".kkkkkkwwkkkkkk.")),
+    "valentine": ({"p": "#FCC2D7", "r": "#E03131"}, (
+        ".pprprpppprprpp.",
+        ".pprrrpppprrrpp.",
+        ".ppprpppppprppp.")),
+    "patrias": ({"g": "#2F9E44", "w": "#F8F9FA", "r": "#E03131", "k": "#8B5E3C"}, (
+        ".ggggwwwwwrrrrr.",
+        ".ggggwwkwwrrrrr.",
+        ".ggggwwwwwrrrrr.")),
 }
 
 

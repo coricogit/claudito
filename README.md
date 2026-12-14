@@ -128,15 +128,15 @@ run out before it resets, at what time. From 80 % it looks worried.
 - **click**: the usage panel
 - **middle-click**: show or hide the buddy
 - **right-click**: show the buddy, usage, size (small / medium / large),
-  colour, caption, season, always on top, notifications and sounds, hide behind
+  colour, caption, clothes, always on top, notifications and sounds, hide behind
   full-screen apps, hide in games (also windowed ones), keep quiet with Do not disturb, gravity, the Win+Alt+C
   shortcut, start with Windows, quit
 
 **Seasons**: Claudito dresses for the season where you live (from the country
 in Windows settings, so it is right in both hemispheres). The hat shows when
-it has no work hat on; the outfit, always. The tray icon and the
-face in the usage panel wear both. *Season* in the menu picks another
-one or takes either piece off.
+it has no work hat on (asleep too, instead of the nightcap); the outfit,
+always. The tray icon and the face in the usage panel wear both. *Clothes* in
+the menu picks another one, takes either piece off, or skips special dates.
 
 | Season | Hat | Outfit |
 |---|---|---|
@@ -144,6 +144,16 @@ one or takes either piece off.
 | Summer | Straw hat | Hawaiian shirt |
 | Autumn | Acorn cap with a leaf | Knitted sweater |
 | Winter | Bobble hat | Scarf |
+
+**Special dates** win over the season while they last.
+
+| Date | When | Hat | Outfit |
+|---|---|---|---|
+| Valentine's Day | 13-14 February | Heart headband | Pink sweater with hearts |
+| Mexican Independence Day (Mexico) | 13-16 September | Sombrero | Tricolour with the eagle |
+| Halloween | 24-31 October | Witch hat | Pumpkin |
+| Day of the Dead (Mexico, Central America) | 1-2 November | Marigold crown | Catrín suit |
+| Christmas | 1 December to 6 January | Santa hat | Christmas sweater |
 
 **Several sessions**: every session that is awake gets its own Claudito, a
 little smaller and with its project underneath; the one that needs you is in

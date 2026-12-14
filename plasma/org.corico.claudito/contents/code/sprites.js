@@ -188,6 +188,70 @@ var HATS = {
       "...wgwgwgwgwgwgwgwgwgwg...",
       "...wgwgwgwgwgwgwgwgwgwg..."
     ]
+  },
+
+  // Special dates (seasons.py HOLIDAYS), worn instead of the season's.
+  christmas: {
+    palette: { r: "#E03131", R: "#C92A2A", w: "#F8F9FA", g: "#DEE2E6" },
+    rows: [
+      "......................ww..",
+      "....................wwww..",
+      ".................rrrrww...",
+      "..............rrrrrrr.....",
+      "...........rrrrrrrrrr.....",
+      "........rrrrrrRrrrrrr.....",
+      "......rrrrrrrrrrrRrrrr....",
+      "...wwwwwwwwwwwwwwwwwwwww..",
+      "...wgwwwgwwwwgwwwwgwwwgw.."
+    ]
+  },
+  halloween: {
+    palette: { k: "#212529", K: "#495057", o: "#F76707" },
+    rows: [
+      "...............kk.........",
+      ".............kkk..........",
+      "............kkkk..........",
+      "...........kkKkk..........",
+      "..........kkkkkkk.........",
+      ".........kkkkKkkkk........",
+      "........kooooooooook......",
+      ".kkkkkkkkkkkkkkkkkkkkkkkk.",
+      "..KKKKKKKKKKKKKKKKKKKKKK.."
+    ]
+  },
+  muertos: {
+    palette: { o: "#F76707", O: "#E8590C", y: "#FCC419", g: "#2F9E44", L: "#69DB7C", p: "#E64980" },
+    rows: [
+      "...oo.....yy.....pp...oo..",
+      "..oyyo...yooy...pyyp.oyyo.",
+      ".gOyyOgLgyooygLgpyypgOyyOg",
+      "..gOOgggLgyygggLgppggLOOg."
+    ]
+  },
+  valentine: {
+    palette: { r: "#E03131", R: "#FF6B6B", k: "#C2255C" },
+    rows: [
+      "....rr.rr........rr.rr....",
+      "...rRrrrrr......rRrrrrr...",
+      "....rrrrr........rrrrr....",
+      ".....rrr..........rrr.....",
+      "......r............r......",
+      "......k............k......",
+      "......k............k......",
+      "...kkkkkkkkkkkkkkkkkkkk..."
+    ]
+  },
+  patrias: {
+    palette: { s: "#E9D8A6", S: "#C9B37E", k: "#8A7440", g: "#2F9E44", w: "#F8F9FA", r: "#E03131" },
+    rows: [
+      "..........kkkkkk..........",
+      ".........ksSsSsSk.........",
+      "........ksSsSsSsSk........",
+      "........kgggwwwrrrk.......",
+      "..kkkkkkkkkkkkkkkkkkkkkk..",
+      ".ksSsSsSsSsSsSsSsSsSsSsSk.",
+      "kSsSsSsSsSsSsSsSsSsSsSsSsk"
+    ]
   }
 }
 
@@ -246,6 +310,75 @@ var OUTFITS = {
       "...............drrrrd.....",
       "...............drrrrd.....",
       "...............w.ww.w....."
+    ]
+  },
+  christmas: {
+    sleeve: "#2B8A3E",
+    palette: { G: "#2B8A3E", g: "#69DB7C", r: "#E03131", w: "#F8F9FA", y: "#FFD43B" },
+    rows: [
+      "GGGGGGGGGGGGGGGGGGGGGGGGGG",
+      "rwrwrwrwrwrwrwrwrwrwrwrwrw",
+      "GGGGGGGGGGGGyGGGGGGGGGGGGG",
+      "GGwGGGGGGGGgggGGGGGGGwGGGG",
+      "GwwwGGGGGGgrgggGGGGGwwwGGG",
+      "GGwGGGGGGgggggrGGGGGGwGGGG",
+      "rwrwrwrwrwrwrwrwrwrwrwrwrw",
+      ".GGGGGGGGGGGGGGGGGGGGGGGG."
+    ]
+  },
+  halloween: {
+    palette: { o: "#F76707", O: "#D9480F", k: "#212529", y: "#FFD43B" },
+    rows: [
+      "ooooooOoooooooooooOooooooo",
+      "ooooooOooookoooookOooooooo",
+      "ooooooOoookkkooookkkoooooo",
+      "ooooooOoooooooooooOooooooo",
+      "ooooooOookoookooookoOooooo",
+      "ooooooOoookkkkkkkkooOooooo",
+      "oooooooooooooooooooooooooo",
+      ".OOOOOOOOOOOOOOOOOOOOOOOO."
+    ]
+  },
+  muertos: {
+    sleeve: "#212529",
+    palette: { k: "#212529", w: "#F8F9FA", r: "#E03131" },
+    rows: [
+      "kkkkkkkkkkkrrkrrkkkkkkkkkk",
+      "kkkkkkkkkkkkrrrkkkkkkkkkkk",
+      "kkkkkkwwwwkkkkkkkwwwwkkkkk",
+      "kkkkkkkkkkkkwwkkkkkkkkkkkk",
+      "kkkkkkwwwwkkwwkkkwwwwkkkkk",
+      "kkkkkkkkkkkkwwkkkkkkkkkkkk",
+      "kkkkkkwwwwkkkkkkkwwwwkkkkk",
+      ".kkkkkkkkkkkkkkkkkkkkkkkk."
+    ]
+  },
+  valentine: {
+    sleeve: "#F783AC",
+    palette: { p: "#FCC2D7", P: "#F783AC", r: "#E03131" },
+    rows: [
+      "pppppppppppppppppppppppppp",
+      "pprprppppppppppppprprppppp",
+      "prrrrrppppppprprpprrrrrppp",
+      "pprrrpppppppprrrpppprrrppp",
+      "ppprppppppppppprppppprpppp",
+      "pppppppprprppppppppppppppp",
+      "pppppppprrrppppppppppppppp",
+      ".PPPPPPPPPPPPPPPPPPPPPPPP."
+    ]
+  },
+  patrias: {
+    sleeve: "#2F9E44",
+    palette: { g: "#2F9E44", w: "#F8F9FA", r: "#E03131", b: "#8B5E3C", G: "#2B8A3E" },
+    rows: [
+      "gggggggggwwwwwwwwrrrrrrrrr",
+      "gggggggggwwwwwwwwrrrrrrrrr",
+      "gggggggggwwwbbwwwrrrrrrrrr",
+      "gggggggggwwbbbbwwrrrrrrrrr",
+      "gggggggggwwwbbwwwrrrrrrrrr",
+      "gggggggggwwwwwwwwrrrrrrrrr",
+      "gggggggggwwwwwwwwrrrrrrrrr",
+      ".GGGGGGGGwwwwwwwwrrrrrrrr."
     ]
   }
 }

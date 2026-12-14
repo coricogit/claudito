@@ -249,7 +249,9 @@ Window {
     height: 50 * win.p
     visible: win.visible   // don't animate while hidden
     mode: win.shownMode
-    hat: win.shownMode === "sleep" ? "nightcap" : win.hat
+    // Asleep it wears the nightcap, unless it's dressed for the season or a
+    // special date: then that hat, which is what you leave it with most of the time.
+    hat: win.shownMode === "sleep" ? (backend.seasonHat ? "" : "nightcap") : win.hat
     seasonHat: backend.seasonHat
     seasonOutfit: backend.seasonOutfit
     colors: backend.skinColors

@@ -66,10 +66,13 @@ TEXT = {
         "notify": "Notifications",
         "notifyWaiting": "When Claude needs you",
         "notifyDone": "When a long task ends",
-        "season": "Season",
+        "season": "Clothes",
         "auto": "Automatic ({season})", "none": "None",
         "spring": "Spring", "summer": "Summer", "autumn": "Autumn", "winter": "Winter",
         "wearHat": "Seasonal hat", "wearOutfit": "Seasonal outfit",
+        "wearHolidays": "Dress up for special dates",
+        "christmas": "Christmas", "halloween": "Halloween", "muertos": "Day of the Dead",
+        "valentine": "Valentine's Day", "patrias": "Mexican Independence Day",
         "toastWaiting": "Claude needs you", "toastWaitingText": "It is waiting for your answer.",
         "toastDone": "Claude has finished", "toastDoneText": "It took {time}.",
         "autostart": "Start with Windows",
@@ -109,10 +112,13 @@ TEXT = {
         "notify": "Avisos",
         "notifyWaiting": "Cuando Claude te necesite",
         "notifyDone": "Al terminar una tarea larga",
-        "season": "Estación",
+        "season": "Ropa",
         "auto": "Automática ({season})", "none": "Ninguna",
         "spring": "Primavera", "summer": "Verano", "autumn": "Otoño", "winter": "Invierno",
         "wearHat": "Gorro de estación", "wearOutfit": "Traje de estación",
+        "wearHolidays": "Disfrazarse en fechas especiales",
+        "christmas": "Navidad", "halloween": "Halloween", "muertos": "Día de Muertos",
+        "valentine": "San Valentín", "patrias": "Fiestas patrias",
         "toastWaiting": "Claude te necesita", "toastWaitingText": "Está esperando tu respuesta.",
         "toastDone": "Claude ha terminado", "toastDoneText": "Ha tardado {time}.",
         "autostart": "Iniciar con Windows",
@@ -476,14 +482,20 @@ class Backend(QObject):
 
     # ----- seasonal clothes -----
     def auto_season(self):
-        return seasons.current(QLocale.territoryToCode(QLocale.system().territory()))
+        """What it wears on its own today: the special date, if there is one
+        and you want it, or else the season."""
+        territory = QLocale.territoryToCode(QLocale.system().territory())
+        holiday = seasons.current_holiday(territory) if self.settings.value(
+            "wearHolidays", True, type=bool) else ""
+        return holiday or seasons.current(territory)
 
     def _refresh_season(self):
-        """Dresses Claudito again if the season, or what you chose, changed.
-        Every minute: the Windows accent colour may have changed too."""
+        """Dresses Claudito again if the season, the date, or what you chose,
+        changed. Every minute: the Windows accent colour may have changed too."""
         self.refresh_skin()
         chosen = self.settings.value("season", "auto")
-        name = chosen if chosen in seasons.SEASONS else "" if chosen == "none" else self.auto_season()
+        name = (chosen if chosen in seasons.SEASONS or chosen in seasons.HOLIDAY_NAMES
+                else "" if chosen == "none" else self.auto_season())
         clothes = (name if self.settings.value("wearHat", True, type=bool) else "",
                    name if self.settings.value("wearOutfit", True, type=bool) else "")
         if clothes != self._clothes:
@@ -1075,7 +1087,10 @@ class Claudito(QObject):
         season_menu = menu.addMenu(tr("season"))
         season_group = QActionGroup(season_menu)
         chosen = self.settings.value("season", "auto")
-        for key in ("auto", *seasons.SEASONS, "none"):
+        for key in ("auto", *seasons.SEASONS, "-", *seasons.HOLIDAY_NAMES, "-", "none"):
+            if key == "-":
+                season_menu.addSeparator()
+                continue
             a = QAction(tr(key), season_menu, checkable=True)
             a.setChecked(key == chosen)
             a.triggered.connect(lambda _=False, k=key: self.backend.set_clothes("season", k))
@@ -1085,7 +1100,7 @@ class Claudito(QObject):
                 season_menu.aboutToShow.connect(
                     lambda a=a: a.setText(tr("auto").format(season=tr(self.backend.auto_season()).lower())))
         season_menu.addSeparator()
-        for key in ("wearHat", "wearOutfit"):
+        for key in ("wearHat", "wearOutfit", "wearHolidays"):
             a = QAction(tr(key), season_menu, checkable=True)
             a.setChecked(self._flag(key))
             a.toggled.connect(lambda on, k=key: self.backend.set_clothes(k, on))

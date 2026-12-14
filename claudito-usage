@@ -112,6 +112,21 @@ def live():
 _roots = {}
 
 
+def main_repo(d):
+    """The repository a git worktree at `d` belongs to, or None (as in claudito-hook)."""
+    try:
+        with open(os.path.join(d, ".git"), encoding="utf-8") as f:
+            line = f.readline().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    parent = os.path.dirname(os.path.normpath(os.path.join(d, line[7:].strip())))
+    if os.path.basename(parent) != "worktrees":
+        return None
+    return os.path.dirname(os.path.dirname(parent))
+
+
 def project_of(cwd):
     """Name of the git repo containing cwd, or the folder itself."""
     cwd = (cwd or "").rstrip("/")
@@ -121,6 +136,8 @@ def project_of(cwd):
         d = cwd
         while d and d != "/" and not os.path.exists(os.path.join(d, ".git")):
             d = os.path.dirname(d)
+        if d and d != "/":
+            d = main_repo(d) or d
         _roots[cwd] = os.path.basename(d if d and d != "/" else cwd) or "~"
     return _roots[cwd]
 

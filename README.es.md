@@ -135,15 +135,16 @@ hora. A partir del 80 % pone cara de agobio.
 - **clic**: el panel de uso
 - **clic central**: mostrar u ocultar el muñeco
 - **clic derecho**: mostrar el muñeco, uso, tamaño (pequeño / mediano /
-  grande), color, rótulo, estación, siempre encima, avisos y sonidos, ocultar
+  grande), color, rótulo, ropa, siempre encima, avisos y sonidos, ocultar
   con apps a pantalla completa, ocultar en juegos (también en ventana), callarse con «No molestar», gravedad, atajo
   Win+Alt+C, iniciar con Windows, salir
 
 **Estaciones**: Claudito se viste según la estación de donde vives (por el
 país de la configuración de Windows, así que acierta en los dos hemisferios).
-El gorro sale cuando no lleva uno de trabajo; el traje, siempre. El icono de
-la bandeja y la carita del panel de uso llevan los dos. En *Estación*,
-en el menú, puedes elegir otra o quitarle cualquiera de las dos prendas.
+El gorro sale cuando no lleva uno de trabajo (también dormido, en lugar del
+gorro de dormir); el traje, siempre. El icono de la bandeja y la carita del
+panel de uso llevan los dos. En *Ropa*, en el menú, puedes elegir otra, quitarle
+cualquiera de las dos prendas o no disfrazarlo en fechas especiales.
 
 | Estación | Gorro | Traje |
 |---|---|---|
@@ -151,6 +152,16 @@ en el menú, puedes elegir otra o quitarle cualquiera de las dos prendas.
 | Verano | Sombrero de paja | Camisa hawaiana |
 | Otoño | Gorro de bellota con una hoja | Suéter tejido |
 | Invierno | Gorro de lana con pompón | Bufanda |
+
+**Fechas especiales**: mientras duran, mandan sobre la estación.
+
+| Fecha | Cuándo | Gorro | Traje |
+|---|---|---|---|
+| San Valentín | 13 y 14 de febrero | Diadema de corazones | Suéter rosa con corazones |
+| Fiestas patrias (México) | 13 al 16 de septiembre | Sombrero | Tricolor con el águila |
+| Halloween | 24 al 31 de octubre | Sombrero de bruja | Calabaza |
+| Día de Muertos (México y Centroamérica) | 1 y 2 de noviembre | Corona de cempasúchil | Traje de catrín |
+| Navidad | 1 de diciembre al 6 de enero | Gorro de Santa | Suéter navideño |
 
 **Varias sesiones**: cada sesión despierta tiene su Claudito, un poco más
 pequeño y con su proyecto debajo; delante va la que te necesita, después las

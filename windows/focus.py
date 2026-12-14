@@ -17,6 +17,17 @@ SKIP = {"cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe", "node.exe
         "conhost.exe", "openconsole.exe", "wsl.exe", "wslhost.exe"}
 
 
+def skipped(p, start, names):
+    """Whether to look past the windows of process `p` on the way up from the
+    Claude Code process `start`. Shells and consoles, yes; but claude.exe is
+    also the name of the Claude desktop app, whose window is the one wanted
+    for a session of its Code tab: only the session's own claude.exe is passed."""
+    name = names.get(p)
+    if name == "claude.exe":
+        return p == start
+    return name in SKIP
+
+
 def parents(pid, table):
     """pid, its parent, its grandparent... `table` is {pid: (parent, exe name)}."""
     seen = set()
@@ -141,7 +152,7 @@ def bring_forward(pid):
     table = api.processes()
     wins = api.windows()
     names = {p: name for p, (_, name) in table.items()}
-    hwnd = pick_window(pid, table, lambda p: [] if names.get(p) in SKIP else wins.get(p, []))
+    hwnd = pick_window(pid, table, lambda p: [] if skipped(p, pid, names) else wins.get(p, []))
     if not hwnd:
         # A console of its own (conhost): its window belongs to no ancestor.
         hwnd = pick_window(pid, table, lambda p: wins.get(p, []))
