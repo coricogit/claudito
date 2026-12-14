@@ -291,6 +291,7 @@ class Backend(QObject):
         if text != self._view:
             self._view = text
             self.viewChanged.emit()
+        self._publish_view(view)
         if views is not None:
             self._views = views
             try:
@@ -307,6 +308,24 @@ class Backend(QObject):
         self._refresh_limit()
         for kind, v, seconds in told:
             self.notify.emit(kind, v, seconds)
+
+    def _publish_view(self, view=None):
+        """%LOCALAPPDATA%\\claudito\\view.json, as claudito-watch writes it on
+        Linux: what Claude Code is doing and the 5-hour window last warned
+        about, for other apps (Corico RGB's alerts, the mini screen's faces)."""
+        if view is None:
+            try:
+                view = json.loads(self._view)
+            except ValueError:
+                return
+        out = {"mode": view.get("mode") or "sleep", "tool": view.get("tool") or "",
+               "project": view.get("project") or "", "ts": view.get("ts") or 0,
+               "limitWarn": self.settings.value("limitWarned", 0.0, type=float)}
+        text = json.dumps(out)
+        if text == getattr(self, "_published", None):
+            return
+        self._published = text
+        self._write_json(os.path.join(compat.data_dir(), "view.json"), out)
 
     def _get_view(self):
         return self._view
@@ -378,6 +397,7 @@ class Backend(QObject):
             for kind, notice in limits.warnings(data, self._samples, now, warned_five, warned_week):
                 self.settings.setValue("limitWarned" if kind == "limit" else "weekWarned", float(notice["resetsAt"]))
                 self.limitWarning.emit(kind, notice)
+            self._publish_view()
             text = json.dumps(data)
         except Exception:
             log_error("insights failed")
