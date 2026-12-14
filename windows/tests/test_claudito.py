@@ -798,6 +798,40 @@ class PlanUsage(unittest.TestCase):
         empty = planusage.PlanUsage(os.path.join(self.dir, "other.json"), ask=ask, token_of=lambda now: None)
         self.assertEqual(empty.latest(5000), ({}, None))
 
+    def test_says_why_after_failing_in_a_row(self):
+        import urllib.error
+        errors = [OSError("offline"), urllib.error.HTTPError(planusage.URL, 401, "no", {}, None),
+                  urllib.error.HTTPError(planusage.URL, 503, "busy", {}, None), ValueError("json")]
+        self.assertEqual([planusage.failure_kind(e) for e in errors], ["offline", "signin", "server", "answer"])
+        answers = [self.ANSWER, errors[0], errors[0], errors[1], self.ANSWER, errors[1]]
+
+        def ask(tok):
+            a = answers.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            return a
+
+        cache = os.path.join(self.dir, "plan.json")
+        p = planusage.PlanUsage(cache, ask=ask, token_of=lambda now: "t")
+        t = 1000
+        p.latest(t)
+        self.assertIsNone(p.problem())
+        for _ in range(planusage.PROBLEM_AFTER - 1):
+            t += planusage.AFTER_ERROR
+            p.latest(t)
+            self.assertIsNone(p.problem())                  # a failure or two is nothing to tell
+        first = t - planusage.AFTER_ERROR * (planusage.PROBLEM_AFTER - 2)
+        t += planusage.AFTER_ERROR
+        p.latest(t)
+        self.assertEqual(p.problem(), {"kind": "signin", "since": first, "failures": 3})   # the last reason
+        self.assertEqual(planusage.PlanUsage(cache).problem(), p.problem())               # after a restart
+        t += planusage.AFTER_ERROR
+        p.latest(t)
+        self.assertIsNone(p.problem())                      # one answer clears it
+        t += planusage.EVERY
+        p.latest(t)
+        self.assertIsNone(p.problem())                      # counting starts again
+
     def test_merge(self):
         fetched = {"five_hour": {"percent": 56, "resetsAt": 9000}}
         live = planusage.merge(None, fetched, 1000, 1010)    # the desktop app only

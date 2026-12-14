@@ -20,6 +20,19 @@ STALE = 300        # the status line this old: ask Anthropic instead
 EVERY = 300        # ask at most this often
 AFTER_ERROR = 900  # and wait this long after a failure
 KEYS = ("five_hour", "seven_day")
+PROBLEM_AFTER = 3  # failures in a row before Claudito says why the limits are old
+
+
+def failure_kind(error):
+    """Why asking failed, in words Claudito can explain:
+    "signin" (the sign-in was refused), "server" (Anthropic answered with an
+    error), "answer" (an answer that isn't what was expected) or "offline"."""
+    import urllib.error
+    if isinstance(error, urllib.error.HTTPError):
+        return "signin" if error.code in (401, 403) else "server"
+    if isinstance(error, (ValueError, LookupError, TypeError)):
+        return "answer"
+    return "offline"
 
 
 def credentials_path():
@@ -111,13 +124,26 @@ class PlanUsage:
             if tok:
                 self.cache["tried"] = now
                 try:
-                    lims = parse(self.ask(tok))
-                    self.cache.update(failed=False, limits=lims, at=now)
-                except Exception:
-                    self.cache["failed"] = True
+                    lims = parse(self.ask(tok))   # empty for plans without these limits
+                    self.cache.update(failed=False, limits=lims, at=now, failures=0)
+                    self.cache.pop("problem", None)
+                except Exception as e:
+                    failures = self.cache.get("failures")
+                    failures = failures + 1 if isinstance(failures, int) else 1
+                    problem = self.cache.get("problem") if isinstance(self.cache.get("problem"), dict) else {}
+                    self.cache.update(failed=True, failures=failures, problem={
+                        "kind": failure_kind(e), "since": problem.get("since") or now})
                 self._save()
         lims = self.cache.get("limits")
         return (lims, self.cache.get("at")) if isinstance(lims, dict) and lims else ({}, None)
+
+    def problem(self):
+        """{"kind", "since", "failures"} once asking has failed PROBLEM_AFTER
+        times in a row, else None. "since" is when the first of them failed."""
+        failures, problem = self.cache.get("failures"), self.cache.get("problem")
+        if not isinstance(failures, int) or failures < PROBLEM_AFTER or not isinstance(problem, dict):
+            return None
+        return {"kind": problem.get("kind") or "offline", "since": problem.get("since"), "failures": failures}
 
 
 def merge(live, fetched, at, now):
