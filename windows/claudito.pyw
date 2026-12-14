@@ -3,8 +3,8 @@ Claude usage panel behind a tray icon.
 
     pythonw claudito.pyw        (or double-click this file)
 
-The buddy is the same Character.qml as the KDE Plasma widget, loaded straight
-from ../plasma. Claude Code drives it through windows/claudito_hook.py, which
+The buddy is the same Character.qml as the KDE Plasma widget, kept in
+qml/buddy. Claude Code drives it through windows/claudito_hook.py, which
 writes %LOCALAPPDATA%\\claudito\\state.json; this app polls that file and
 windows/activity.py decides what to show.
 """

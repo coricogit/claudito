@@ -4,7 +4,7 @@ A little character on your Windows desktop that shows what
 [Claude Code](https://claude.com/claude-code) is doing, with a different hat
 or helmet for each kind of work.
 
-*[Leer en español](README.es.md)* · Using KDE Plasma? See [plasma/README.md](plasma/README.md).
+*[Leer en español](README.es.md)* · Using KDE Plasma? See [claudito-plasma](https://github.com/coricogit/claudito-plasma). On Omarchy: [omarchy-claudito](https://github.com/coricogit/omarchy-claudito).
 
 | Claude Code is… | Hat | Animation |
 |---|---|---|
@@ -238,16 +238,18 @@ repository, and conversations outside a project after the conversation.
 
 ## How it works
 
-The Windows version shares its code with the KDE Plasma one instead of copying
-it:
+Claude Code's hook, status line and usage data are Python scripts written for
+Linux, the same as in [Claudito for KDE Plasma](https://github.com/coricogit/claudito-plasma);
+Windows runs them through `windows\compat.py`. The pixel art comes from the
+Plasma widgets too, kept in `windows\qml\buddy` and `windows\qml\usage`:
 
-| Piece | Windows file | Shared code it runs |
+| Piece | Windows file | Code it runs |
 |---|---|---|
 | Hook | `windows\claudito_hook.py` | `claudito-hook` |
 | Status line | `windows\claudito_statusline.py` | `claudito-statusline` |
 | Usage data | in-process, in a thread | `claudito-usage` |
-| Buddy window | `windows\qml\Buddy.qml` | `plasma/.../Character.qml`, `hats.js`, `sprites.js`, `strings.js` |
-| Usage panel | `windows\qml\UsagePanel.qml` | `plasma/.../MiniClaudito.qml`, usage `strings.js` |
+| Buddy window | `windows\qml\Buddy.qml` | `qml\buddy\Character.qml`, `hats.js`, `sprites.js`, `strings.js` |
+| Usage panel | `windows\qml\UsagePanel.qml` | `qml\usage\MiniClaudito.qml`, `strings.js` |
 | What to show, notifications | `windows\activity.py` | — |
 | Plan limits on the tray icon | `windows\limits.py` | `claudito-usage` |
 | Seasons | `windows\seasons.py` | `Character.qml`, `sprites.js` |
