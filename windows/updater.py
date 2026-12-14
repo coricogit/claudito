@@ -3,9 +3,12 @@
 Only the copy made by the .exe installer updates itself: it carries version.txt
 and its own Python. A copy run from the source code is yours to `git pull`.
 
-The installer of the new version is downloaded, checked against the SHA-256 that
-GitHub publishes for it and run silently; installer/claudito.iss puts the old
-version back if that fails. claudito.pyw decides when.
+The installer of the new version is downloaded and run silently only if it
+was signed (installer/sign.py) with one of the keys in update_keys.py: someone
+who gets into the GitHub account can publish a release, but can't sign it.
+It is also checked against the SHA-256 that GitHub publishes for it.
+installer/claudito.iss puts the old version back if installing fails.
+claudito.pyw decides when.
 """
 import hashlib
 import json
@@ -16,6 +19,9 @@ import subprocess
 import time
 import urllib.request
 
+import ed25519
+import update_keys
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
@@ -23,6 +29,7 @@ LATEST = "https://api.github.com/repos/coricogit/claudito/releases/latest"
 DOWNLOADS = "https://github.com/coricogit/claudito/releases/download/"
 PROTOCOL = "=https"
 MAX_BYTES = 300_000_000
+MAX_SIGNATURE_BYTES = 4096
 MAX_TRIES = 2             # a day: an update that fails is left alone until tomorrow
 CREATE_NO_WINDOW = 0x08000000
 
@@ -51,9 +58,34 @@ def numbers(version):
     return tuple(parts + [0] * (4 - len(parts)))
 
 
+def signed_text(version, digest):
+    """What is signed for a version: its number and its installer's SHA-256, so
+    that a signature can't be moved to another file or another version."""
+    return f"Claudito update\nversion {version}\nsha256 {digest}\n".encode("ascii")
+
+
+def signature_ok(text, version, digest, keys=None):
+    """True if text (the .sig file) signs this version's installer with one
+    of the trusted keys."""
+    keys = update_keys.KEYS if keys is None else keys
+    try:
+        sig = bytes.fromhex(json.loads(text)["signature"])
+    except (ValueError, TypeError, KeyError):
+        return False
+    message = signed_text(version, digest)
+    for public in keys.values():
+        try:
+            if ed25519.verify(bytes.fromhex(public), message, sig):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def newer_release(text, current):
-    """(version, url, sha256) of the installer in GitHub's answer, or None if
-    there is nothing newer that can be trusted."""
+    """(version, url, sha256, signature url) of the installer in GitHub's
+    answer, or None if there is nothing newer that can be trusted: a release
+    without its signature counts as none."""
     try:
         release = json.loads(text)
     except ValueError:
@@ -65,13 +97,20 @@ def newer_release(text, current):
     if not numbers(version) or numbers(version) <= numbers(current):
         return None
     name = f"Claudito-Setup-{version}.exe"
+    found = signature = None
     for asset in release.get("assets") or ():
-        if not isinstance(asset, dict) or asset.get("name") != name:
+        if not isinstance(asset, dict):
             continue
-        digest = re.fullmatch(r"sha256:([0-9a-f]{64})", str(asset.get("digest")))
-        if digest and asset.get("browser_download_url") == DOWNLOADS + tag + "/" + name:
-            return version, asset["browser_download_url"], digest.group(1)
-    return None
+        url = asset.get("browser_download_url")
+        if asset.get("name") == name:
+            digest = re.fullmatch(r"sha256:([0-9a-f]{64})", str(asset.get("digest")))
+            if digest and url == DOWNLOADS + tag + "/" + name:
+                found = url, digest.group(1)
+        elif asset.get("name") == name + ".sig" and url == DOWNLOADS + tag + "/" + name + ".sig":
+            signature = url
+    if not found or not signature:
+        return None
+    return version, found[0], found[1], signature
 
 
 def fetch(url, path):
@@ -103,8 +142,8 @@ def sha256(path):
 
 def download(current, folder, skip=lambda version: False, fetch=fetch):
     """Gets the installer of a newer version. Returns (version, path, sha256),
-    or None if there isn't one; raises Offline, or ValueError if what came is
-    not what GitHub announced."""
+    or None if there isn't one; raises Offline, or ValueError if it isn't
+    signed with a trusted key or is not what GitHub announced."""
     os.makedirs(folder, exist_ok=True)
     answer = os.path.join(folder, "latest.json")
     fetch(LATEST, answer)
@@ -113,7 +152,15 @@ def download(current, folder, skip=lambda version: False, fetch=fetch):
     if not found or skip(found[0]):
         shutil.rmtree(folder, ignore_errors=True)   # the installer of the last update
         return None
-    version, url, digest = found
+    version, url, digest, signature_url = found
+    # The signature first: a few hundred bytes, before the 30 MB it vouches for.
+    signature = os.path.join(folder, "signature.json")
+    fetch(signature_url, signature)
+    if os.path.getsize(signature) > MAX_SIGNATURE_BYTES:
+        raise ValueError(f"the signature of {version} is too big")
+    with open(signature, encoding="utf-8", errors="replace") as f:
+        if not signature_ok(f.read(), version, digest):
+            raise ValueError(f"the installer of {version} isn't signed with a trusted key")
     path = os.path.join(folder, f"Claudito-Setup-{version}.exe")
     if not (os.path.exists(path) and sha256(path) == digest):
         part = path + ".part"

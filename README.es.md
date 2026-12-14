@@ -39,6 +39,11 @@ nueva en GitHub, comprueba la descarga y la instala cuando Claude Code está en
 reposo. Se desactiva con *Actualizar automáticamente* en el menú de la bandeja.
 La 1.0.0 todavía no lo hace: ejecuta una vez el instalador nuevo.
 
+Las actualizaciones van firmadas. Claudito solo instala un instalador firmado
+con una de las claves de `windows/update_keys.py`, que se firma fuera de GitHub
+con `installer/sign.py`. Así, aunque alguien entrara en la cuenta de GitHub, no
+podría colar un instalador suyo en las copias instaladas.
+
 Hace falta que Claude Code se ejecute en este ordenador: el comando `claude` en
 una terminal o una sesión **Local** en la pestaña Code de la aplicación de
 escritorio de Claude. Las sesiones en la nube no ejecutan tus hooks locales,

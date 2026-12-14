@@ -38,6 +38,11 @@ every few hours, checks the download and installs it when Claude Code is at
 rest. Turn it off with *Update automatically* in the tray menu. Version 1.0.0
 doesn't do this yet: run the new installer once.
 
+Updates are signed. Claudito only installs an installer signed with one of the
+keys in `windows/update_keys.py`, which is done away from GitHub with
+`installer/sign.py`. So even someone who got into the GitHub account couldn't
+slip an installer of their own into the installed copies.
+
 You need Claude Code running on this computer: the `claude` command in a
 terminal, or a **Local** session in the Code tab of the Claude desktop app.
 Cloud sessions don't run your local hooks, so Claudito can't see them.
