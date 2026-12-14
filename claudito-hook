@@ -317,7 +317,7 @@ def main():
     with open(os.path.join(DIR, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            with open(STATE) as f:
+            with open(STATE, encoding="utf-8") as f:
                 state = json.load(f)
             if not isinstance(state.get("sessions"), dict):
                 raise ValueError
@@ -378,7 +378,7 @@ def main():
 def write(state):
     state["updated"] = time.time()
     tmp = STATE + ".tmp"
-    with open(tmp, "w") as f:
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f)
     os.replace(tmp, STATE)
 
