@@ -5,6 +5,7 @@
                                               release and adds the signature
     py installer\\sign.py sign <installer.exe> signs a file here (.exe.sig)
     py installer\\sign.py verify <installer.exe>
+    py installer\\sign.py passphrase <file.key>  changes a key's passphrase
 
 The keys are Ed25519 (windows/ed25519.py). Each private key is kept in a
 file protected by a passphrase, outside the repository: by default in
@@ -13,7 +14,11 @@ writes their public keys into windows/update_keys.py. Sign with "main";
 keep "backup" somewhere else (a USB stick, a password manager) for the day
 "main" is lost or stolen, and then publish a version that drops "main".
 
-Run it in a terminal of your own: it asks for the passphrase. Never put a
+Run it in a terminal of your own: it asks for the passphrase. Or, to run it
+unattended, keygen --random-passphrases <file> makes long random ones and
+writes them only to that file (never on screen), and sign and release read
+them with --passphrase-file <file>. Move them to a password manager, delete
+the file, and change them whenever you like with the passphrase command. Never put a
 private key in GitHub (not as a secret either): someone who got into the
 account would then have both the release and the signature.
 """
@@ -116,6 +121,20 @@ def ask_new_passphrase(name):
             return first
 
 
+def passphrase_from(path, key_path):
+    """The passphrase of key_path in a passphrase file: lines "<name>.key: <passphrase>",
+    or a single line with just the passphrase."""
+    with open(path, encoding="utf-8") as f:
+        lines = [line.rstrip("\r\n") for line in f if line.strip()]
+    name = os.path.basename(key_path)
+    for line in lines:
+        if line.startswith(name + ": "):
+            return line[len(name) + 2:]
+    if len(lines) == 1 and not re.match(r"^\S+\.key: ", lines[0]):
+        return lines[0]
+    sys.exit(f"{path} has no passphrase for {name}")
+
+
 def keygen(args):
     folder = os.path.abspath(args.dir)
     try:
@@ -125,19 +144,26 @@ def keygen(args):
     if inside:
         sys.exit("Keep the keys outside the repository.")
     paths = {name: os.path.join(folder, name + ".key") for name in NAMES}
+    if args.random_passphrases and os.path.exists(args.random_passphrases):
+        sys.exit(f"{args.random_passphrases} exists already")
     if any(os.path.exists(p) for p in paths.values()) and not args.force:
         sys.exit(f"There are keys in {folder} already (--force makes new ones, and then\n"
                  "the copies installed so far only accept the old ones).")
     keys_module({})   # fails now, not after the keys are made, if update_keys.py can't be updated
     os.makedirs(folder, exist_ok=True)
-    publics = {}
+    publics, chosen = {}, {}
     for name, path in paths.items():
         secret = secrets.token_bytes(32)
-        text = lock(secret, ask_new_passphrase(name))
+        chosen[name] = secrets.token_urlsafe(24) if args.random_passphrases else ask_new_passphrase(name)
+        text = lock(secret, chosen[name])
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
         publics[name] = ed25519.public_key(secret).hex()
         print(f"  {path}")
+    if args.random_passphrases:
+        with open(args.random_passphrases, "x", encoding="utf-8") as f:
+            f.writelines(f"{name}.key: {chosen[name]}\n" for name in NAMES)
+        print(f"\nRandom passphrases written to {args.random_passphrases} (not shown here).")
     text = keys_module(publics)   # before opening it to write, which empties it
     with open(KEYS_FILE, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
@@ -146,13 +172,24 @@ def keygen(args):
           "(a USB stick, a password manager) and delete it from here.")
 
 
-def load_key(path):
+def load_key(path, passphrase_file=None):
     with open(path, encoding="utf-8") as f:
         text = f.read()
+    secret = passphrase_from(passphrase_file, path) if passphrase_file else getpass.getpass(f"Passphrase of {path}: ")
     try:
-        return unlock(text, getpass.getpass(f"Passphrase of {path}: "))
+        return unlock(text, secret)
     except ValueError as e:
         sys.exit(str(e))
+
+
+def change_passphrase(args):
+    secret = load_key(args.key, args.passphrase_file)
+    new = ask_new_passphrase(os.path.basename(args.key))
+    tmp = args.key + ".new"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(lock(secret, new))
+    os.replace(tmp, args.key)
+    print(f"New passphrase set for {args.key}.")
 
 
 def version_of(path):
@@ -174,7 +211,7 @@ def sign_file(path, secret):
 
 
 def sign(args):
-    sign_file(args.installer, load_key(args.key))
+    sign_file(args.installer, load_key(args.key, args.passphrase_file))
 
 
 def release(args):
@@ -189,7 +226,7 @@ def release(args):
         path = os.path.join(tmp, name)
         print(f"Downloaded {name}\n    SHA-256 {updater.sha256(path)}\n"
               "    (it should be the one in the log of the Installer workflow)")
-        sig = sign_file(path, load_key(args.key))
+        sig = sign_file(path, load_key(args.key, args.passphrase_file))
         subprocess.run([gh, "release", "upload", tag, sig, "--clobber"], check=True)
     print(f"\nSignature added to {tag}. Publish the release on GitHub when you're ready.")
 
@@ -213,13 +250,20 @@ def main(argv=None):
     p = sub.add_parser("keygen", help="make the main and backup keys")
     p.add_argument("--dir", default=DEFAULT_DIR)
     p.add_argument("--force", action="store_true")
+    p.add_argument("--random-passphrases", metavar="FILE",
+                   help="make random passphrases and write them only to FILE")
     p.set_defaults(run=keygen)
     for name, run, helptext in (("sign", sign, "sign an installer here"),
                                 ("release", release, "sign the installer of a GitHub release")):
         p = sub.add_parser(name, help=helptext)
         p.add_argument("tag" if name == "release" else "installer")
         p.add_argument("--key", default=os.path.join(DEFAULT_DIR, "main.key"))
+        p.add_argument("--passphrase-file", metavar="FILE")
         p.set_defaults(run=run)
+    p = sub.add_parser("passphrase", help="change the passphrase of a key file")
+    p.add_argument("key")
+    p.add_argument("--passphrase-file", metavar="FILE", help="where the current one is")
+    p.set_defaults(run=change_passphrase)
     p = sub.add_parser("verify", help="check an installer's signature")
     p.add_argument("installer")
     p.add_argument("signature", nargs="?")

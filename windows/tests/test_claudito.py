@@ -746,6 +746,20 @@ class Signing(unittest.TestCase):
         self.assertTrue(updater.signature_ok(text, "1.2.0", digest, keys=keys))
         self.assertFalse(updater.signature_ok(text, "1.2.1", digest, keys=keys))
 
+    def test_passphrase_file(self):
+        tool = self.sign_tool()
+        with tempfile.TemporaryDirectory() as d:
+            both, one = os.path.join(d, "both.txt"), os.path.join(d, "one.txt")
+            with open(both, "w", encoding="utf-8") as f:
+                f.write("main.key: a b: c\nbackup.key: xyz\n")
+            with open(one, "w", encoding="utf-8") as f:
+                f.write("just this one\n")
+            self.assertEqual(tool.passphrase_from(both, r"C:\k\main.key"), "a b: c")
+            self.assertEqual(tool.passphrase_from(both, "backup.key"), "xyz")
+            self.assertEqual(tool.passphrase_from(one, "main.key"), "just this one")
+            with self.assertRaises(SystemExit):
+                tool.passphrase_from(both, "other.key")
+
     def test_keys_module(self):
         tool = self.sign_tool()
         text = tool.keys_module({"main": "aa", "backup": "bb"})
