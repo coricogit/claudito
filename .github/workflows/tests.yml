@@ -13,6 +13,7 @@ jobs:
     # The shared scripts (claudito-hook, claudito-watch, claudito-usage...) and the Plasma side.
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.9", "3.13"]
     steps:
@@ -26,6 +27,7 @@ jobs:
     # The Windows app, which runs those same scripts through windows/compat.py.
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.9", "3.13"]
     steps:
