@@ -1338,5 +1338,166 @@ class FlockShim(unittest.TestCase):
             fcntl.flock(a, fcntl.LOCK_UN)
 
 
+class Tasks(unittest.TestCase):
+    """The to-do list behind "task 2 of 3"."""
+
+    setUp, send, run_hook, state = Hook.setUp, Hook.send, Hook.run_hook, Hook.state
+
+    def done(self, tool, args, answer=None, **more):
+        return self.send("PostToolUse", tool_name=tool, tool_input=args, tool_response=answer, **more).get("tasks", {})
+
+    def test_todo_write(self):
+        todos = [{"content": c, "status": st} for c, st in (("a", "completed"), ("b", "in_progress"), ("c", "pending"))]
+        self.done("TodoWrite", {"todos": todos})
+        self.assertEqual(activity.tasks_of(self.state()), {"done": 1, "total": 3})
+
+    def test_task_tools(self):
+        self.done("TaskCreate", {"subject": "a"}, {"task": {"id": "1", "subject": "a"}})
+        self.done("TaskCreate", {"subject": "b"}, "Task #2 created successfully: b")
+        self.assertEqual(self.done("TaskUpdate", {"taskId": "1", "status": "completed"}),
+                         {"1": "completed", "2": "pending"})
+        self.done("TaskUpdate", {"taskId": "9", "status": "completed"})   # never seen being created
+        self.done("TaskCreate", {"subject": "c"}, {"task": {"id": "3"}}, agent_id="sub")
+        self.assertEqual(self.done("TaskUpdate", {"taskId": "2", "status": "deleted"}), {"1": "completed"})
+        self.assertEqual(self.send("UserPromptSubmit").get("tasks", {}), {})   # all of it was finished
+
+    def test_no_list(self):
+        self.assertEqual(activity.tasks_of({}), {})
+        self.assertEqual(activity.tasks_of({"tasks": "x"}), {})
+
+
+ANSWER = os.path.join(WINDOWS, "claudito_answer.py")
+
+
+class Answers(unittest.TestCase):
+    """Permission requests answered from Claudito, through the real hook."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.folder = os.path.join(self.dir, "claudito")
+        self.asks = os.path.join(self.folder, "ask")
+        self.env = {**os.environ, "LOCALAPPDATA": self.dir, "XDG_RUNTIME_DIR": self.dir}
+        os.makedirs(self.folder)
+        self.switch(True)
+        with open(os.path.join(self.folder, "app.lock"), "w") as f:   # Claudito is open: this test's pid
+            f.write(f"{os.getpid()}\nClaudito\nhost\n")
+        for key in ("XDG_RUNTIME_DIR", "LOCALAPPDATA"):   # never the real folder
+            old = os.environ.get(key)
+            os.environ[key] = self.dir
+            self.addCleanup(lambda k=key, o=old: os.environ.__setitem__(k, o) if o is not None
+                            else os.environ.pop(k, None))
+
+    def switch(self, on):
+        path = os.path.join(self.folder, "answer.on")
+        if on:
+            open(path, "w").close()
+        elif os.path.exists(path):
+            os.unlink(path)
+
+    def ask(self, command="echo x"):
+        p = subprocess.Popen([sys.executable, ANSWER], env=self.env,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        p.stdin.write(json.dumps({"hook_event_name": "PermissionRequest", "session_id": "s", "tool_name": "Bash",
+                                  "tool_input": {"command": command}}).encode())
+        p.stdin.close()
+        p.stdin = None
+        for _ in range(200):
+            found = [n[:-5] for n in os.listdir(self.asks) if re.fullmatch(r"[0-9a-f]{32}\.json", n)] \
+                if os.path.isdir(self.asks) else []
+            if found:
+                return p, found[0]
+            if p.poll() is not None:
+                break
+            time.sleep(0.05)
+        return p, None
+
+    def test_allow_and_deny(self):
+        import answers
+        for answer in ("allow", "deny"):
+            p, ask_id = self.ask()
+            self.assertTrue(answers.reply(ask_id, answer))
+            out, err = p.communicate(timeout=10)
+            d = json.loads(out)["hookSpecificOutput"]
+            self.assertEqual((d["hookEventName"], d["decision"]["behavior"], err), ("PermissionRequest", answer, b""))
+            self.assertEqual(os.listdir(self.asks), [])
+
+    def test_answered_in_the_terminal(self):
+        import answers
+        p, ask_id = self.ask()
+        os.unlink(os.path.join(self.asks, ask_id + ".json"))   # what answers.current() does
+        self.assertEqual(p.communicate(timeout=10), (b"", b""))
+        self.assertFalse(answers.reply(ask_id, "allow"))
+
+    def test_decides_nothing_when_off_or_closed(self):
+        self.switch(False)
+        p, ask_id = self.ask()
+        self.assertIsNone(ask_id)
+        self.assertEqual((p.communicate(timeout=10), p.returncode), ((b"", b""), 0))
+        self.switch(True)
+        os.unlink(os.path.join(self.folder, "app.lock"))
+        p, ask_id = self.ask()
+        self.assertIsNone(ask_id)
+
+    def test_bad_replies(self):
+        import answers
+        for args in (("../../x", "allow"), ("a" * 32, "allow"), ("a" * 32, "always")):
+            self.assertFalse(answers.reply(*args))
+
+    def test_only_what_can_be_read_whole(self):
+        import answers
+        q = answers.question
+        self.assertEqual(q("Bash", {"command": "make\nmake install"}), "make\nmake install")
+        self.assertEqual(q("PowerShell", {"command": "Get-ChildItem"}), "Get-ChildItem")
+        self.assertIsNone(q("Bash", {"command": "x" * 501}))
+        self.assertIsNone(q("Bash", {"command": "\n".join("abcdefghijklmnop")}))
+        self.assertIsNone(q("Bash", {"command": "rm \u202egpj.x"}))    # hides what it does
+        self.assertIsNone(q("Bash", {"command": "ls", "dangerouslyDisableSandbox": True}))
+        self.assertIsNone(q("Edit", {"file_path": "C:/x"}))
+        self.assertIsNone(q("Bash", {}))
+
+    def test_current(self):
+        import answers
+        os.makedirs(answers.ask_dir(), exist_ok=True)
+        for ask_id, session in (("a" * 32, "s"), ("b" * 32, "gone")):
+            answers.write(answers.path_of(ask_id, ".json"),
+                          json.dumps({"session": session, "tool": "Bash", "text": "ls", "ts": NOW}))
+        views = {"s": {"mode": "waiting"}, "gone": {"mode": "thinking"}}
+        shown = answers.current({"session": "s"}, views, NOW + 1)
+        self.assertEqual(shown, {"id": "a" * 32, "tool": "Bash", "text": "ls"})
+        self.assertTrue(os.path.exists(answers.path_of("b" * 32, ".json")))    # its state may be on its way
+        answers.current({"session": "s"}, views, NOW + 5)
+        self.assertFalse(os.path.exists(answers.path_of("b" * 32, ".json")))
+
+    def test_answer_hook_in_settings(self):
+        path = os.path.join(self.dir, "settings.json")
+        mine = {"hooks": {"PermissionRequest": [{"hooks": [{"type": "command", "command": "mine"}]}]}}
+        with open(path, "w") as f:
+            json.dump(mine, f)
+
+        def commands():
+            with open(path) as f:
+                return [h for e in json.load(f)["hooks"].get("PermissionRequest", []) for h in e["hooks"]]
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            install.install_settings(path)
+            install.set_answer(True, path)
+            install.set_answer(True, path)
+            install.install_settings(path)   # an update keeps it on
+            ours = [h for h in commands() if "claudito_answer" in h["command"]]
+            self.assertEqual([(h.get("async"), h["timeout"]) for h in ours], [(None, 600)])
+            self.assertTrue(install.answer_enabled(path))
+            install.set_answer(False, path)
+            self.assertFalse([h for h in commands() if "claudito_answer" in h["command"]])
+            self.assertFalse(os.path.exists(os.path.join(self.folder, "answer.on")))
+            self.assertIn("mine", [h["command"] for h in commands()])
+            install.set_answer(True, path)
+            install.uninstall_settings(path)
+            with open(path) as f:
+                self.assertEqual(json.load(f), mine)
+
+
 if __name__ == "__main__":
     unittest.main()

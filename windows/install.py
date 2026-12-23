@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, "claudito.pyw")
 HOOK = os.path.join(HERE, "claudito_hook.py")
 STATUS = os.path.join(HERE, "claudito_statusline.py")
+ANSWER = os.path.join(HERE, "claudito_answer.py")
 REQUIREMENTS = os.path.join(HERE, "requirements.txt")
 
 EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
@@ -35,6 +36,7 @@ EVENTS = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Post
           "SubagentStart", "SubagentStop", "PreCompact"]
 OURS_HOOK = ("claudito-hook", "claudito_hook")
 OURS_STATUS = ("claudito-statusline", "claudito_statusline")
+OURS_ANSWER = ("claudito-answer", "claudito_answer")
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "Claudito"
@@ -102,7 +104,7 @@ def is_ours(cmd, names):
     return any(n in (cmd or "") for n in names)
 
 
-def remove_hooks(data):
+def remove_hooks(data, names=OURS_HOOK):
     """Drop every hook entry that runs a Claudito hook, leaving the rest alone."""
     hooks = data.get("hooks")
     if not isinstance(hooks, dict):
@@ -110,7 +112,7 @@ def remove_hooks(data):
     for event in list(hooks):
         groups = []
         for group in hooks[event] or []:
-            inner = [h for h in group.get("hooks", []) if not is_ours(h.get("command"), OURS_HOOK)]
+            inner = [h for h in group.get("hooks", []) if not is_ours(h.get("command"), names)]
             if inner:
                 groups.append({**group, "hooks": inner})
         if groups:
@@ -130,9 +132,48 @@ def add_hooks(data, cmd):
     return data
 
 
+def has_answer_hook(data):
+    groups = (data.get("hooks") or {}).get("PermissionRequest") or []
+    return any(is_ours(h.get("command"), OURS_ANSWER) for g in groups for h in g.get("hooks", []))
+
+
+def add_answer_hook(data):
+    # Not async: Claude Code reads its answer, and asks in the terminal meanwhile.
+    data.setdefault("hooks", {}).setdefault("PermissionRequest", []).append(
+        {"hooks": [{"type": "command", "command": command(ANSWER), "timeout": 600}]})
+    return data
+
+
+def set_answer(on, path=None):
+    """Lets Claudito answer permission requests, or not: its hook in
+    settings.json and the switch the hook reads."""
+    import compat
+    compat.setup_env()
+    import answers
+    path = path or settings_path()
+    before = load_settings(path) if os.path.exists(path) else {}
+    data = remove_hooks(copy.deepcopy(before), OURS_ANSWER) if before else {}
+    if on:
+        add_answer_hook(data)
+    if data != before:
+        save_settings(path, data)
+    answers.set_enabled(on)
+
+
+def answer_enabled(path=None):
+    path = path or settings_path()
+    try:
+        return os.path.exists(path) and has_answer_hook(load_settings(path))
+    except Exception:
+        return False
+
+
 def install_settings(path):
     before = load_settings(path)
     data = remove_hooks(copy.deepcopy(before))
+    if has_answer_hook(data):   # keep it on, with this copy's paths
+        remove_hooks(data, OURS_ANSWER)
+        add_answer_hook(data)
     add_hooks(data, command(HOOK))
     print("Hooked:", " ".join(EVENTS))
     current = (data.get("statusLine") or {}).get("command", "")
@@ -152,7 +193,7 @@ def install_settings(path):
 def uninstall_settings(path):
     if not os.path.exists(path):
         return
-    data = remove_hooks(load_settings(path))
+    data = remove_hooks(remove_hooks(load_settings(path)), OURS_ANSWER)
     if is_ours((data.get("statusLine") or {}).get("command"), OURS_STATUS):
         del data["statusLine"]
     save_settings(path, data)
@@ -245,11 +286,17 @@ def main():
     ap.add_argument("--no-start", action="store_true", help="don't start Claudito now")
     ap.add_argument("--stop", action="store_true", help="close Claudito first; alone, do nothing else")
     ap.add_argument("--purge", action="store_true", help="with --uninstall, also delete Claudito's data and settings")
+    ap.add_argument("--answer", choices=("on", "off"), help="let Claudito answer permission requests, or not")
     ap.add_argument("--log", metavar="FILE", help="write the output to a file")
     args = ap.parse_args()
     if args.log:
         sys.stdout = sys.stderr = open(args.log, "w", encoding="utf-8", buffering=1)
     path = settings_path()
+
+    if args.answer:
+        set_answer(args.answer == "on", path)
+        print("Claudito answers permission requests." if args.answer == "on" else "Answering permissions off.")
+        return
 
     if args.stop:
         stop_app()

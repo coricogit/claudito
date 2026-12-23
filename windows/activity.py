@@ -37,7 +37,8 @@ DESKTOP = {"claude-desktop", "claude-desktop-3p"}
 QUESTIONS = {"AskUserQuestion", "ExitPlanMode"}
 
 ASLEEP = {"mode": "sleep", "tool": "", "detail": "", "project": "", "ts": 0, "session": "", "turn": 0,
-          "desktop": False, "pid": 0, "resume": "", "agents": [], "stats": {}}
+          "desktop": False, "pid": 0, "resume": "", "agents": [], "stats": {},
+          "tasks": {}}
 
 
 def sessions_dir():
@@ -249,6 +250,14 @@ def stats_of(s):
     return out if any(out.values()) else {}
 
 
+def tasks_of(s):
+    """{"done", "total"} of the session's to-do list, or {} without one."""
+    tasks = s.get("tasks")
+    if not isinstance(tasks, dict) or not tasks:
+        return {}
+    return {"done": sum(1 for v in tasks.values() if v == "completed"), "total": len(tasks)}
+
+
 def crowd(views, shown, limit=CROWD):
     """The other sessions worth showing beside `shown`: awake, most urgent first."""
     others = [v for sid, v in views.items() if sid != shown.get("session") and v["mode"] != "sleep"]
@@ -305,6 +314,7 @@ class Tracker:
                 "resume": str(s.get("resume") or ""),
                 "agents": agents_of(s, now, mode),
                 "stats": stats_of(s),
+                "tasks": tasks_of(s),
             }
         best = max(views.values(), key=lambda v: (RANK.get(v["mode"], BUSY_RANK), v["ts"]),
                    default=dict(ASLEEP))

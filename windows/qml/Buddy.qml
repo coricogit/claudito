@@ -34,6 +34,31 @@ Window {
   readonly property string project: view.project || ""
   readonly property var agents: view.agents || []
   readonly property var stats: view.stats || ({})
+  // {done, total} of its to-do list, or {}.
+  readonly property var tasks: view.tasks || ({})
+  // The permission request that can be answered from here {id, tool, text}, or {}.
+  // A new one can't be clicked at once: the click may have been for the last one.
+  property var ask: ({})
+  property string answeredId: ""
+  readonly property bool asking: mode === "waiting" && !!ask.id
+  readonly property bool askReady: asking && !askSettle.running
+  Timer { id: askSettle; interval: 700 }
+  function reply(allow) {
+    if (!askReady) return
+    answeredId = ask.id
+    backend.reply(ask.id, allow)
+    ask = {}
+  }
+  // As it comes, or nothing: what you approve is never cut (answers.py checks it too).
+  function cleanAsk(a) {
+    if (!a || typeof a !== "object" || typeof a.text !== "string" || a.text === "" || a.text.length > 500
+        || !/^[0-9a-f]{32}$/.test(String(a.id)) || a.id === answeredId) return {}
+    return { id: a.id, tool: String(a.tool || "").slice(0, 40), text: a.text }
+  }
+  // "Task 4 of 7": the one it is on, while it works or waits.
+  readonly property int taskTotal: tasks.total > 1
+    && ["sleep", "idle", "done", "wake"].indexOf(mode) < 0 ? Math.min(60, tasks.total) : 0
+  readonly property int taskNow: Math.min(taskTotal, (tasks.done || 0) + 1)
 
   // Set by claudito.pyw while it drops Claudito or Claudito sits on a window.
   property bool falling: false
@@ -76,7 +101,7 @@ Window {
     return kinds[r] ? S.t(kinds[r]) : S.t("askTool").arg(t)
   }
   // The command, file or search it asks for, shown under the label while it waits.
-  readonly property string waitingDetail: mode === "waiting" && tool !== "" ? detail : ""
+  readonly property string waitingDetail: mode === "waiting" && tool !== "" ? (asking ? ask.text : detail) : ""
 
   function shortTime(sec) {
     sec = Math.max(0, Math.round(sec))
@@ -105,7 +130,8 @@ Window {
     }
     // While it shows what it asks for there's no room for more (the toast says the project).
     if (!project || mode === "sleep" || waitingDetail !== "") return []
-    return [agents.length > 1 ? project + " · " + S.t("agents").arg(agents.length) : project]
+    var line = agents.length > 1 ? project + " · " + S.t("agents").arg(agents.length) : project
+    return taskTotal > 0 ? [line, S.t("tasks").arg(taskNow).arg(taskTotal)] : [line]
   }
 
   // Tell the tray icon what Claudito is doing.
@@ -118,12 +144,15 @@ Window {
     function onCrowdChanged() { win.readCrowd() }
     function onLimitChanged() { win.readLimit() }
   }
-  Component.onCompleted: { readView(); readCrowd(); readLimit() }
+  Component.onCompleted: { readView(); readCrowd(); readLimit(); lastTopArea = topArea }
 
   function readView() {
     var v = JSON.parse(backend.viewText)
     var before = view
     view = v
+    var nextAsk = cleanAsk(v.ask)
+    if (nextAsk.id && nextAsk.id !== ask.id) askSettle.restart()
+    if (nextAsk.id !== ask.id) ask = nextAsk
     if (v.mode === mode && v.session === before.session) return
     var was = mode
     mode = v.mode
@@ -150,8 +179,10 @@ Window {
     || ["waiting", "done", "oops"].indexOf(mode) >= 0 || limitReached
 
   // ---------- Layout ----------
-  readonly property int topArea: bubbleStyle ? 72 : 0
-  readonly property int bottomArea: bubbleStyle ? (others.length ? 18 : 4) : 46
+  // A permission to answer makes the bubble (or the caption) taller.
+  readonly property int topArea: bubbleStyle ? Math.max(72, bubble.visible ? bubble.height + 10 : 0) : 0
+  readonly property int bottomArea: bubbleStyle ? (others.length ? 18 : 4)
+                                                : Math.max(46, caption.visible ? caption.height + 6 : 0)
   readonly property int slotW: Math.max(60 * p, 240)
   readonly property int otherW: 44 * pc
   readonly property int miniW: 32 * pm
@@ -181,6 +212,9 @@ Window {
   // The main Claudito stays where you left it while others come and go at its left.
   property int lastLeftW: 0
   onLeftWChanged: { x -= leftW - lastLeftW; lastLeftW = leftW }
+  // ...and its feet stay put while the bubble grows over it.
+  property int lastTopArea: 0
+  onTopAreaChanged: { y -= topArea - lastTopArea; lastTopArea = topArea }
 
   // ---------- The other sessions ----------
   Repeater {
@@ -299,6 +333,43 @@ Window {
     font.pixelSize: 13
   }
 
+  // Allow once / Deny, for the permission request shown. The terminal asks
+  // too, and whichever is answered first counts.
+  component AnswerButtons: Row {
+    id: buttons
+    property bool dark: false
+    spacing: 6
+    topPadding: 4
+    Repeater {
+      model: [{ allow: true, key: "answerAllow" }, { allow: false, key: "answerDeny" }]
+      Rectangle {
+        required property var modelData
+        width: (buttons.width - buttons.spacing) / 2
+        height: 22
+        radius: buttons.dark ? 4 : 0
+        opacity: win.askReady ? 1 : 0.5
+        color: modelData.allow ? (hover.containsMouse ? "#3E8E4F" : "#2F7A40")
+                               : (hover.containsMouse ? (buttons.dark ? "#5A5A5A" : "#D8D2CA") : (buttons.dark ? "#444" : "#E9E4DC"))
+        border.color: buttons.dark ? "transparent" : "#1A1A1A"
+        border.width: buttons.dark ? 0 : 2
+        Text {
+          anchors.centerIn: parent
+          text: S.t(modelData.key)
+          color: modelData.allow || buttons.dark ? "white" : "#1A1A1A"
+          font.bold: true
+          font.pixelSize: 11
+        }
+        MouseArea {
+          id: hover
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: win.reply(modelData.allow)
+        }
+      }
+    }
+  }
+
   // ---------- Speech bubble (or wooden sign with the summary) ----------
   Item {
     id: bubble
@@ -308,8 +379,10 @@ Window {
     readonly property color ink: win.summary ? "#24170E" : "#1A1A1A"
     readonly property color text: win.summary ? "#FFE8C2" : "#1A1A1A"
     readonly property bool tail: !win.summary
-    width: Math.min(win.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.implicitWidth,
-                                            win.waitingDetail !== "" ? askMetrics.advanceWidth + 14 : 0) + 22)
+    z: 2   // over the window's mouse area, for the answer buttons
+    width: win.asking ? win.slotW - 8
+                      : Math.min(win.slotW - 8, Math.max(bubbleLabel.implicitWidth, bubbleSub.implicitWidth,
+                                                         win.waitingDetail !== "" ? askMetrics.advanceWidth + 14 : 0) + 22)
     height: bubbleCol.implicitHeight + 12
     x: win.mainCenterX - width / 2
     y: win.topArea - height - 7
@@ -369,10 +442,13 @@ Window {
           color: "#F2D58E"
           font.family: "Consolas"
           font.pixelSize: 11
-          horizontalAlignment: Text.AlignHCenter
-          elide: Text.ElideMiddle
+          // What you'd approve is shown whole, never cut.
+          horizontalAlignment: win.asking ? Text.AlignLeft : Text.AlignHCenter
+          wrapMode: win.asking ? Text.WrapAnywhere : Text.NoWrap
+          elide: win.asking ? Text.ElideNone : Text.ElideMiddle
         }
       }
+      AnswerButtons { visible: win.asking && !win.summary; width: parent.width; dark: false }
       Text {
         id: bubbleSub
         visible: text !== ""
@@ -393,9 +469,11 @@ Window {
     visible: !win.bubbleStyle && win.captionShown
     x: win.mainCenterX - width / 2
     y: win.topArea + 50 * win.p + 2
-    width: Math.min(win.slotW, Math.max(captionText.implicitWidth, projectText.visible ? projectText.implicitWidth : 0) + 24)
+    z: 2
+    width: win.asking ? win.slotW
+                      : Math.min(win.slotW, Math.max(captionText.implicitWidth, projectText.visible ? projectText.implicitWidth : 0) + 24)
     height: captionCol.implicitHeight + 8
-    radius: Math.min(height / 2, 14)
+    radius: win.asking ? 8 : Math.min(height / 2, 14)
     color: Qt.rgba(0, 0, 0, 0.55)
 
     Column {
@@ -424,6 +502,18 @@ Window {
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideMiddle
       }
+      Text {
+        visible: win.asking
+        width: parent.width
+        topPadding: 4
+        textFormat: Text.PlainText
+        text: win.asking ? win.ask.text : ""
+        color: "#F2D58E"
+        font.family: "Consolas"
+        font.pixelSize: 11
+        wrapMode: Text.WrapAnywhere
+      }
+      AnswerButtons { visible: win.asking; width: parent.width; dark: true }
     }
   }
 

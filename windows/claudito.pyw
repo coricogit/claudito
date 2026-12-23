@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import activity  # noqa: E402
+import answers  # noqa: E402
 import compat  # noqa: E402
 import daylog  # noqa: E402
 import focus  # noqa: E402
@@ -96,6 +97,7 @@ TEXT = {
         "tipLimits": "Plan: {limits}",
         "tipForecast": "At this pace: 100 % at {at}",
         "already": "Claudito is already running (look in the tray).",
+        "answer": "Answer permissions from Claudito",
     },
     "es": {
         "show": "Mostrar a Claudito",
@@ -106,6 +108,7 @@ TEXT = {
         "hideFull": "Ocultar con apps a pantalla completa",
         "hideGames": "Ocultar en juegos (también en ventana)",
         "askLimits": "Límites del plan desde Anthropic (app de escritorio)",
+        "answer": "Responder permisos desde Claudito",
         "notifyLimit": "Antes de llegar al límite",
         "toastLimit": "Te acercas al límite de 5 horas de Claude",
         "toastLimitPace": "A este ritmo llegarás a las {at}, antes de que se reinicie a las {resets}.",
@@ -218,6 +221,7 @@ class Backend(QObject):
         self._worker = None
         self._fast = False
         self._poll_failed = False
+        self.answering = answers.enabled()
         # The 5-hour history for the forecast, and today's stretches of work.
         self._samples_path = os.path.join(compat.data_dir(), "limits.json")
         self._plan = planusage.PlanUsage(os.path.join(compat.data_dir(), "plan.json"))
@@ -292,6 +296,8 @@ class Backend(QObject):
         try:
             view, views = self._tracker.update(text, activity.read_registry(), now)
             told = self._notifier.update(views, now) if views is not None else []
+            # A permission request to answer from here (see answers.py).
+            view = {**view, "ask": answers.current(view, views, now) if views is not None and self.answering else {}}
         except Exception:   # a surprise in those files must not stop the polling
             if not self._poll_failed:
                 self._poll_failed = True
@@ -345,6 +351,15 @@ class Backend(QObject):
 
     def session_pid(self, sid):
         return (self._views.get(sid) or {}).get("pid") or 0
+
+    @Slot(str, bool)
+    def reply(self, ask_id, allow):
+        """Your answer to the permission request shown."""
+        try:
+            answers.reply(ask_id, "allow" if allow else "deny")
+        except OSError:
+            log_error("reply failed")
+        self._poll_state()
 
     @Slot(str)
     def focusSession(self, sid):
@@ -989,6 +1004,17 @@ class Claudito(QObject):
             except Exception:
                 log_error("sound failed")
 
+    def set_answer(self, on):
+        """Buttons to allow or deny in the bubble. Claude Code reads the hook
+        only in sessions started after this."""
+        try:
+            install.set_answer(on)
+        except (Exception, SystemExit):   # a settings.json it can't read: left alone
+            log_error("answer setting failed")
+            on = answers.enabled()
+        self.backend.answering = on
+        self.backend._poll_state()
+
     def set_hotkey(self, on):
         self.settings.setValue("hotkey", on)
         if on:
@@ -1068,6 +1094,10 @@ class Claudito(QObject):
         ask_limits.setChecked(self._flag("askLimits"))
         ask_limits.toggled.connect(lambda on: (self.settings.setValue("askLimits", on), self.backend.refreshUsage()))
         menu.addAction(ask_limits)
+        answer = QAction(tr("answer"), menu, checkable=True)
+        answer.setChecked(self.backend.answering and install.answer_enabled())
+        answer.toggled.connect(self.set_answer)
+        menu.addAction(answer)
         menu.addSeparator()
 
         size_menu = menu.addMenu(tr("size"))

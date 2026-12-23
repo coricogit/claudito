@@ -177,6 +177,19 @@ if the week runs 10 points over an even pace (past 25 %).
 **While Claude waits for a permission**, the bubble says what it wants to do
 ("Wants to run") and shows the command or file it asks for.
 
+**Answer permissions** (in the menu, off at first): **Allow once** and
+**Deny** buttons in the bubble, with the whole command. The terminal asks as
+always, and whichever you answer first counts. Commands too long to show
+whole, commands with hidden characters and file edits are only answered in
+the terminal, and there is no "always allow". It adds one more Claude Code
+hook, `windows\claudito_answer.py` on `PermissionRequest`, which waits up to
+10 minutes for the button; if you answer in the terminal, or Claudito isn't
+running, it ends without deciding anything. It works in sessions started
+after you turn it on.
+
+**Task progress**: when Claude Code keeps a to-do list, the bubble says which
+task it is on ("Task 4 of 7").
+
 **Sounds** (under *Notifications*, off at first): an 8-bit beep when Claude
 starts waiting for you and another when a task of 10 seconds or more ends.
 

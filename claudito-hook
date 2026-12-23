@@ -9,6 +9,7 @@ import difflib
 import fcntl
 import json
 import os
+import re
 import sys
 import time
 import traceback
@@ -40,6 +41,7 @@ TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PostToolUseFailure"}
 AGENT_SECONDS = 900
 AGENTS_MAX = 12
 FILES_MAX = 50
+TASKS_MAX = 60
 DIFF_CHARS = 200_000   # bigger edits are counted line by line, without diffing
 
 # A permission request and its PreToolUse run at the same time, as separate
@@ -270,6 +272,41 @@ def update_stats(old, ev):
     return stats
 
 
+def update_tasks(old, ev):
+    """{task id: status} of the session's to-do list, for "task 4 of 7". Subagents
+    keep lists of their own, which don't count."""
+    name = ev.get("hook_event_name")
+    tasks = dict(old.get("tasks") or {})
+    if name == "SessionEnd" or (name == "SessionStart" and ev.get("source") == "clear"):
+        return {}
+    if name == "UserPromptSubmit" and all(v == "completed" for v in tasks.values()):
+        return {}   # the last list was finished
+    if name != "PostToolUse" or ev.get("agent_id"):
+        return tasks
+    tool, args, answer = ev.get("tool_name"), ev.get("tool_input"), ev.get("tool_response")
+    if not isinstance(args, dict):
+        return tasks
+    if tool == "TodoWrite":
+        todos = args.get("todos")
+        return {str(i): str(t.get("status") or "pending")
+                for i, t in enumerate(todos[:TASKS_MAX] if isinstance(todos, list) else []) if isinstance(t, dict)}
+    if tool == "TaskCreate":
+        task = answer.get("task") if isinstance(answer, dict) else None
+        tid = task.get("id") if isinstance(task, dict) else None
+        if tid is None:
+            found = re.search(r"#(\w+)", answer) if isinstance(answer, str) else None
+            tid = found.group(1) if found else None
+        if tid is not None and len(tasks) < TASKS_MAX:
+            tasks[str(tid)] = "pending"
+    elif tool == "TaskUpdate" and isinstance(args.get("status"), str):
+        tid = str(args.get("taskId") or "")
+        if args["status"] == "deleted":
+            tasks.pop(tid, None)
+        elif tid in tasks:
+            tasks[tid] = args["status"]
+    return tasks
+
+
 def update_agents(old, ev, now):
     """{agent id: {"mode", "detail", "type", "ts"}} of the subagents at work."""
     name = ev.get("hook_event_name")
@@ -328,7 +365,8 @@ def main():
         # Hooks run async, so an older event may land after a newer one.
         if old.get("ts", 0) > now:
             return
-        extras = {"stats": update_stats(old, ev), "agents": update_agents(old, ev, now)}
+        extras = {"stats": update_stats(old, ev), "agents": update_agents(old, ev, now),
+                  "tasks": update_tasks(old, ev)}
         if result is None or keeps_waiting(old, ev, now):
             # Nothing new about the session itself, but maybe about its turn or subagents.
             if old and any(extras[k] != (old.get(k) or {}) for k in extras):

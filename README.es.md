@@ -185,6 +185,19 @@ si la semana va 10 puntos por encima de un ritmo parejo (pasado el 25 %).
 **Mientras Claude espera un permiso**, el bocadillo dice qué quiere hacer
 («Quiere ejecutar») y enseña el comando o el archivo que pide.
 
+**Responder permisos** (en el menú, desactivado al empezar): botones
+**Permitir una vez** y **Denegar** en el bocadillo, con el comando entero. La
+terminal pregunta igual y cuenta la primera respuesta. Los comandos demasiado
+largos para verse enteros, los que esconden caracteres y las ediciones de
+archivos solo se responden en la terminal, y no hay «permitir siempre». Añade
+un hook más a Claude Code, `windows\claudito_answer.py` en
+`PermissionRequest`, que espera el botón hasta 10 minutos; si respondes en la
+terminal, o Claudito no está abierto, termina sin decidir nada. Vale para las
+sesiones que empiecen después de activarlo.
+
+**Progreso de tareas**: cuando Claude Code lleva una lista de tareas, el
+bocadillo dice en cuál va («Tarea 4 de 7»).
+
 **Sonidos** (en *Avisos*, desactivados al empezar): un pitido 8-bit cuando
 Claude empieza a esperarte y otro al terminar una tarea de 10 segundos o más.
 
