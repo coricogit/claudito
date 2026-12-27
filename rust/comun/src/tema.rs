@@ -57,6 +57,54 @@ pub struct Aspecto {
     pub apps_claras: bool,
     pub barra_clara: bool,
     pub enfasis: Color,
+    /// Con Windows Bar en Omarchy, sus colores.
+    pub omarchy: Option<Omarchy>,
+}
+
+/// Los colores que lleva Windows Bar en Omarchy. Los deja escritos para que las demás apps vayan a juego.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Omarchy { pub fondo: Color, pub texto: Color, pub tenue: Color, pub acento: Color, pub bien: Color, pub ojo: Color, pub mal: Color }
+
+// Aparte de `Software\corico`, que es donde Claudito guarda sus ajustes.
+const CASA: &str = r"Software\CoricoAspecto";
+const SUYO: &str = "Omarchy";
+
+impl Omarchy {
+    fn a_texto(self) -> String {
+        [self.fondo, self.texto, self.tenue, self.acento, self.bien, self.ojo, self.mal].map(|c| format!("{:02x}{:02x}{:02x}", c.0, c.1, c.2)).join(" ")
+    }
+
+    fn de_texto(t: &str) -> Option<Self> {
+        let v: Vec<Color> = t.split(' ').map(|c| u32::from_str_radix(c, 16).ok().filter(|_| c.len() == 6).map(Color::hex)).collect::<Option<_>>()?;
+        let [fondo, texto, tenue, acento, bien, ojo, mal] = v[..] else { return None };
+        Some(Self { fondo, texto, tenue, acento, bien, ojo, mal })
+    }
+
+    pub fn claro(self) -> bool {
+        self.fondo.luz() > 0.4
+    }
+}
+
+/// Lo de Windows o, con Windows Bar en Omarchy, lo suyo.
+pub fn leer_con_barra() -> Aspecto {
+    let a = leer();
+    match registro::texto(CASA, SUYO).as_deref().and_then(Omarchy::de_texto) {
+        Some(o) => Aspecto { apps_claras: o.claro(), enfasis: o.acento, omarchy: Some(o), ..a },
+        None => a,
+    }
+}
+
+/// De la barra a las demás: sus colores, o nada si no está en Omarchy.
+pub fn publicar(o: Option<Omarchy>) {
+    let nuevo = o.map(Omarchy::a_texto);
+    if registro::texto(CASA, SUYO) == nuevo {
+        return;
+    }
+    match nuevo {
+        Some(t) => drop(registro::poner_texto(CASA, SUYO, &t)),
+        None => registro::quitar(CASA, SUYO),
+    }
+    crate::bandeja::avisar_del_aspecto();
 }
 
 pub fn leer() -> Aspecto {
@@ -66,12 +114,23 @@ pub fn leer() -> Aspecto {
         apps_claras: registro::numero(P, "AppsUseLightTheme") == Some(1),
         barra_clara: registro::numero(P, "SystemUsesLightTheme") == Some(1),
         enfasis: Color(r, g, b),
+        omarchy: None,
     }
 }
 
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn los_colores_de_la_barra_van_y_vuelven() {
+        let t = "1a1b26 c0caf5 8a91b0 7aa2f7 9ece6a e0af68 f7768e";
+        let o = Omarchy::de_texto(t).expect("siete colores");
+        assert_eq!((o.a_texto().as_str(), o.fondo, o.claro()), (t, Color::hex(0x1A1B26), false));
+        for malo in ["", "1a1b26", "zzzzzz c0caf5 8a91b0 7aa2f7 9ece6a e0af68 f7768e", "1a1b26 c0caf5 8a91b0 7aa2f7 9ece6a e0af68 f7768e 000000"] {
+            assert_eq!(Omarchy::de_texto(malo), None, "{malo}");
+        }
+    }
 
     #[test]
     fn el_enfasis_se_lee_siempre() {

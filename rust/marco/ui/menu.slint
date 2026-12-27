@@ -1,0 +1,93 @@
+// El menú del icono de la bandeja, con el aspecto de Omarchy. Lo que lleva «›» se abre en el mismo sitio.
+import { Tema, Letra, Pista, Contorno } from "base.slint";
+import "fuentes/JetBrainsMono-Regular.ttf";
+import "fuentes/JetBrainsMono-Bold.ttf";
+
+export struct RenglonMenu { texto: string, valor: string, glifo: string, mas: bool, raya: bool, puesto: bool, mudo: bool }
+
+export component VentanaMenu inherits Window {
+  in property <image> icono;
+  in property <string> titulo;
+  in property <string> estado;
+  in property <[RenglonMenu]> filas;
+  in property <length> alto-filas;              // con sus rayas
+  in property <string> dentro;                  // el nombre del menú de donde se viene, si no es el primero
+  in-out property <int> elegida: -1;
+  out property <length> ancho: 300px;
+  out property <length> alto: 74px + min(alto-filas, 440px) + 14px;
+  callback usar(int);
+  callback volver();
+  callback cerrar();
+
+  title: "Menú";
+  no-frame: true;
+  always-on-top: true;
+  background: Tema.fondo;
+  default-font-family: Tema.fuente;
+  default-font-size: 13px;
+  preferred-width: ancho; min-width: ancho; max-width: ancho;
+  forward-focus: teclas;
+
+  function ir(paso: int) {
+    if (root.filas.length > 0) { root.elegida = root.elegida < 0 ? (paso > 0 ? 0 : root.filas.length - 1) : mod(root.elegida + paso + root.filas.length, root.filas.length); }
+  }
+  public function al-principio() { lista.content-y = 0; teclas.focus(); }
+
+  teclas := FocusScope {
+    key-pressed(e) => {
+      if (e.text == Key.Escape || e.text == Key.LeftArrow || e.text == Key.Backspace) {
+        if (root.dentro != "") { root.volver(); } else if (e.text == Key.Escape) { root.cerrar(); }
+        return accept;
+      }
+      if (e.text == Key.DownArrow || e.text == Key.Tab) { ir(1); return accept; }
+      if (e.text == Key.UpArrow || e.text == Key.Backtab) { ir(-1); return accept; }
+      if ((e.text == Key.Return || e.text == Key.Space || e.text == Key.RightArrow) && root.elegida >= 0) { root.usar(root.elegida); return accept; }
+      return reject;
+    }
+    Rectangle {
+      x: 14px; y: 12px; width: parent.width - 28px; height: 50px;
+      background: root.dentro != "" && zc.has-hover ? Tema.encima : transparent;
+      accessible-role: button; accessible-label: root.dentro != "" ? "Volver" : root.titulo;
+      accessible-action-default => { if (root.dentro != "") { root.volver(); } }
+      if root.dentro == "": Image { x: 10px; width: 30px; height: 30px; source: root.icono; }
+      if root.dentro != "": Letra { x: 10px; width: 30px; height: 100%; text: "\u{E76B}"; font-family: "Segoe Fluent Icons"; font-size: 12px; horizontal-alignment: center; color: Tema.tenue; }
+      VerticalLayout {
+        x: 52px; width: parent.width - 60px; alignment: center; spacing: 3px;
+        Letra { text: root.dentro != "" ? root.dentro : root.titulo; font-size: 14px; font-weight: 700; overflow: elide; }
+        if root.dentro == "" && root.estado != "": Letra { text: root.estado; font-size: 11px; color: Tema.tenue; overflow: elide; }
+      }
+      zc := TouchArea { enabled: root.dentro != ""; mouse-cursor: pointer; clicked => { root.volver(); } }
+    }
+    Rectangle { x: 14px; y: 67px; width: parent.width - 28px; height: 1px; background: Tema.linea; }
+    lista := Flickable {
+      x: 14px; y: 74px; width: parent.width - 28px; height: root.alto - 88px;
+      content-width: self.width; content-height: root.alto-filas;
+      VerticalLayout {
+        width: lista.width; alignment: start;
+        for f[i] in root.filas: Rectangle {
+          height: f.raya ? 51px : 40px;
+          property <bool> suya: root.elegida == i && !f.mudo;
+          property <color> tinta: f.mudo ? Tema.tenue : suya ? Tema.acento : Tema.texto;
+          if f.raya: Rectangle { y: 5px; height: 1px; background: Tema.linea; }
+          Rectangle {
+            y: parent.height - 40px; height: 38px;
+            background: parent.suya ? Tema.suyo-texto.with-alpha(z.pressed ? 0.06 : 0.1) : transparent;
+            accessible-role: button; accessible-label: f.texto + (f.valor != "" ? ", " + f.valor : "") + (f.puesto ? ", puesto" : "");
+            accessible-action-default => { root.usar(i); }
+            Letra { x: 10px; width: 22px; height: 100%; text: f.glifo; font-family: "Segoe Fluent Icons"; font-size: 15px; horizontal-alignment: center; color: tinta; }
+            Letra { x: 43px; height: 100%; width: parent.width - 53px - (v.text != "" ? v.width + 8px : 0px) - (f.mas || f.puesto ? 20px : 0px); text: f.texto; font-size: 14px; overflow: elide; color: tinta; }
+            v := Letra { x: parent.width - self.width - (f.mas || f.puesto ? 32px : 12px); width: min(self.preferred-width, 130px); height: 100%; text: f.valor; font-size: 12px; overflow: elide; color: Tema.tenue; }
+            if f.mas || f.puesto: Letra { x: parent.width - 27px; width: 16px; height: 100%; horizontal-alignment: center; text: f.mas ? "\u{E76C}" : "\u{E73E}"; font-family: "Segoe Fluent Icons"; font-size: f.mas ? 9px : 13px; color: f.mas ? Tema.tenue : Tema.acento; }
+            z := TouchArea { mouse-cursor: f.mudo ? default : pointer; clicked => { root.usar(i); } changed has-hover => { if (self.has-hover) { root.elegida = i; } } }
+          }
+        }
+      }
+    }
+    if lista.content-height > lista.height: Rectangle {
+      x: parent.width - 9px; width: 3px; background: Tema.carril;
+      height: max(24px, lista.height * lista.height / lista.content-height);
+      y: lista.y - lista.content-y / (lista.content-height - lista.height) * (lista.height - self.height);
+    }
+  }
+  Contorno { }
+}

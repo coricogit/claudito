@@ -1,7 +1,7 @@
 //! De lo que se sabe del uso a lo que enseña el panel.
 use crate::{escena::a_color, icono, muneco::Lienzo, textos::*, trabajo::Uso, *};
 use claudito_nucleo::{dia::Resumen, limites::*, uso::{Tokens, Totales, DIAS}};
-use comun::{hora::{a_dias, local}, tema::Color};
+use comun::{hora::{a_dias, local}, tema::{self, Color}};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// Con menos, los límites de la línea de estado son de ahora.
@@ -75,7 +75,11 @@ fn arcos(lado: u32, v: &[Arco], marca: Option<(f64, f64, f64, Color)>) -> slint:
 pub struct Tinta { pub enfasis: Color, pub texto: Color, pub mal: Color, pub ojo: Color, pub linea: Color }
 
 impl Tinta {
-    pub fn de(claro: bool, enfasis: Color) -> Self {
+    pub fn de(a: tema::Aspecto, enfasis: Color) -> Self {
+        if let Some(o) = a.omarchy {
+            return Self { enfasis: o.acento, texto: o.texto, mal: o.mal, ojo: o.ojo, linea: o.fondo.mezcla(o.texto, 0.2) };
+        }
+        let claro = a.apps_claras;
         let c = |a: u32, b: u32| Color::hex(if claro { a } else { b });
         Self { enfasis, texto: c(0x1B1B1B, 0xFFFFFF), mal: c(0xC42B1C, 0xFF99A4), ojo: c(0x9D5D00, 0xFCE100), linea: c(0xE5E5E5, 0x3A3A3A) }
     }
@@ -138,7 +142,8 @@ fn cupos(m: &Marcha, ahora: f64, escala: f32, tinta: &Tinta) -> Vec<Cupo> {
     let cinco = m.limites.cinco.map(|l| {
         let alarma = l.pct >= APURO || m.se_acaba().is_some();
         Cupo {
-            nombre: t("uso.fiveHour").into(), tanto: tanto(Some(l.pct)).into(), anillo: anillo(l.pct, None, alarma, escala, tinta), reinicio: cuando_se_reinicia(l, ahora).into(), alarma,
+            nombre: t("uso.fiveHour").into(), tanto: tanto(Some(l.pct)).into(), anillo: anillo(l.pct, None, alarma, escala, tinta), lleno: (l.pct / 100.0) as f32, marca: -1.0, reinicio: cuando_se_reinicia(l, ahora).into(), alarma,
+            breve: m.pronostico.map_or(String::new(), |p| con("uso.reaches", &[&hora(p.en, ahora)])).into(),
             linea: m.pronostico.map_or(String::new(), |p| como_va(p, ahora, ["uso.beforeShort", "uso.afterShort"])).into(),
             pista: m.pronostico.map_or(String::new(), |p| como_va(p, ahora, ["uso.forecastBefore", "uso.forecastAfter"])).into(),
         }
@@ -146,7 +151,8 @@ fn cupos(m: &Marcha, ahora: f64, escala: f32, tinta: &Tinta) -> Vec<Cupo> {
     let semana = m.limites.semana.map(|l| {
         let alarma = l.pct >= APURO || m.semana_rapida();
         Cupo {
-            nombre: t("uso.week").into(), tanto: tanto(Some(l.pct)).into(), anillo: anillo(l.pct, m.ritmo.map(|r| r.esperado), alarma, escala, tinta), reinicio: cuando_se_reinicia(l, ahora).into(), alarma,
+            nombre: t("uso.week").into(), tanto: tanto(Some(l.pct)).into(), anillo: anillo(l.pct, m.ritmo.map(|r| r.esperado), alarma, escala, tinta), lleno: (l.pct / 100.0) as f32, marca: m.ritmo.map_or(-1.0, |r| (r.esperado / 100.0) as f32), reinicio: cuando_se_reinicia(l, ahora).into(), alarma,
+            breve: m.ritmo.map_or(String::new(), |r| puntos_de_ritmo(r, ["uso.evenShort", "uso.overShort", "uso.underShort"])).into(),
             linea: m.ritmo.map_or(String::new(), |r| puntos_de_ritmo(r, ["uso.evenShort", "uso.overShort", "uso.underShort"])).into(),
             pista: m.ritmo.map_or(String::new(), |r| format!("{} · {}. {}", con("uso.pacePerDay", &[&format!("{:.0}", r.por_dia)]), puntos_de_ritmo(r, ["uso.paceEven", "uso.paceOver", "uso.paceUnder"]), t("uso.paceMark"))).into(),
         }
@@ -253,16 +259,14 @@ pub fn preparar(w: &Panel) {
     let d = w.global::<Datos>();
     d.on_t(|k| t(&format!("uso.{k}")).into());
     d.set_version(concat!("Claudito ", env!("CARGO_PKG_VERSION"), " · Hecha con Slint (slint.dev)").into());
+    d.set_version_corta(concat!("Claudito ", env!("CARGO_PKG_VERSION"), " · Hecha con Slint").into());
 }
 
-pub fn vestir(w: &Panel, claro: bool, movimiento: bool, piel: Color) -> Tinta {
-    let enfasis = piel.ajustado(claro, Color::hex(if claro { 0xFFFFFF } else { 0x2B2B2B }));
-    let x = w.global::<Tema>();
-    x.set_claro(claro);
-    x.set_enfasis(a_color(enfasis));
-    x.set_sobre_enfasis(a_color(enfasis.tinta(claro)));
-    x.set_movimiento(movimiento);
-    Tinta::de(claro, enfasis)
+/// Con el aspecto de Windows, el énfasis es el color de su cuerpo.
+pub fn vestir(w: &Panel, a: tema::Aspecto, piel: Color) -> Tinta {
+    let a = if a.omarchy.is_some() { a } else { tema::Aspecto { enfasis: piel, ..a } };
+    let enfasis = marco::vestir!(w, Tema, a);
+    Tinta::de(a, enfasis)
 }
 
 pub fn pintar(w: &Panel, u: &Uso, m: &Marcha, hoy: &Resumen, elegido: Elegido, ahora: f64, tinta: &Tinta) {

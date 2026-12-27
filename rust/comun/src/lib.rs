@@ -5,6 +5,7 @@ pub mod bandeja;
 pub mod cpu;
 pub mod hora;
 pub mod juegos;
+pub mod pixeles;
 pub mod red;
 pub mod registro;
 pub mod renovar;

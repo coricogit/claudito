@@ -4,22 +4,37 @@ export global Tema {
   in property <bool> movimiento: true;
   in property <color> enfasis: #73B4E7;
   in property <color> sobre-enfasis: #000;
-  out property <color> fondo: claro ? #F3F3F3 : #202020;
-  out property <color> tarjeta: claro ? #FFFFFF : #2B2B2B;
-  out property <color> linea: claro ? #E5E5E5 : #3A3A3A;
-  out property <color> borde: claro ? #CFCFCF : #454545;
-  out property <color> boton: claro ? #FBFBFB : #333333;
-  out property <color> linea-boton: claro ? #D6D6D6 : #454545;
-  out property <color> encima: claro ? #0000000F : #FFFFFF14;
-  out property <color> carril: claro ? #9A9A9A : #6E6E6E;
-  out property <color> texto: claro ? #1B1B1B : #FFFFFF;
-  out property <color> tenue: claro ? #5C5C5C : #ABABAB;
-  out property <color> bien: claro ? #0F7B0F : #6CCB5F;
-  out property <color> fondo-bien: claro ? #DFF6DD : #393D1B;
-  out property <color> ojo: claro ? #9D5D00 : #FCE100;
-  out property <color> fondo-ojo: claro ? #FFF4CE : #433519;
-  out property <color> mal: claro ? #C42B1C : #FF99A4;
-  out property <color> fondo-mal: claro ? #FDE7E9 : #442726;
+  // Con Windows Bar en Omarchy, su aspecto: todo recto, sin tarjetas y con sus colores.
+  in property <bool> omarchy;
+  in property <color> suyo-fondo: #1A1B26;
+  in property <color> suyo-texto: #C0CAF5;
+  in property <color> suyo-tenue: #8A91B0;
+  in property <color> acento: #7AA2F7;
+  in property <color> suyo-bien: #9ECE6A;
+  in property <color> suyo-ojo: #E0AF68;
+  in property <color> suyo-mal: #F7768E;
+  out property <string> fuente: omarchy ? "JetBrains Mono" : "Segoe UI Variable Text";
+  out property <string> titulares: omarchy ? "JetBrains Mono" : "Segoe UI Variable Display";
+  out property <color> fondo: omarchy ? suyo-fondo : claro ? #F3F3F3 : #202020;
+  out property <color> tarjeta: omarchy ? suyo-fondo : claro ? #FFFFFF : #2B2B2B;
+  out property <color> linea: omarchy ? suyo-texto.with-alpha(0.14) : claro ? #E5E5E5 : #3A3A3A;
+  out property <color> borde: omarchy ? suyo-texto.with-alpha(0.3) : claro ? #CFCFCF : #454545;
+  out property <color> boton: omarchy ? suyo-texto.with-alpha(0.04) : claro ? #FBFBFB : #333333;
+  out property <color> linea-boton: omarchy ? suyo-texto.with-alpha(0.3) : claro ? #D6D6D6 : #454545;
+  out property <color> encima: omarchy ? suyo-texto.with-alpha(0.08) : claro ? #0000000F : #FFFFFF14;
+  out property <color> carril: omarchy ? suyo-texto.with-alpha(0.2) : claro ? #9A9A9A : #6E6E6E;
+  out property <color> texto: omarchy ? suyo-texto : claro ? #1B1B1B : #FFFFFF;
+  out property <color> tenue: omarchy ? suyo-tenue : claro ? #5C5C5C : #ABABAB;
+  out property <color> bien: omarchy ? suyo-bien : claro ? #0F7B0F : #6CCB5F;
+  out property <color> fondo-bien: omarchy ? suyo-bien.with-alpha(0.12) : claro ? #DFF6DD : #393D1B;
+  out property <color> ojo: omarchy ? suyo-ojo : claro ? #9D5D00 : #FCE100;
+  out property <color> fondo-ojo: omarchy ? suyo-ojo.with-alpha(0.12) : claro ? #FFF4CE : #433519;
+  out property <color> mal: omarchy ? suyo-mal : claro ? #C42B1C : #FF99A4;
+  out property <color> fondo-mal: omarchy ? suyo-mal.with-alpha(0.12) : claro ? #FDE7E9 : #442726;
+  // Lo que está puesto: en Omarchy es más claro, no de otro color.
+  out property <color> elegido: omarchy ? suyo-texto.with-alpha(0.19) : enfasis;
+  out property <color> sobre-elegido: omarchy ? suyo-texto : sobre-enfasis;
+  public pure function redondo(r: length) -> length { return omarchy ? 0px : r; }
 }
 
 export component Letra inherits Text {
@@ -33,6 +48,25 @@ export component Pista inherits Text {
   wrap: word-wrap;
 }
 
+// El nombre de una tarjeta y, a su derecha, su valor.
+export component Titulo inherits Letra {
+  font-size: Tema.omarchy ? 11px : 14px;
+  font-weight: Tema.omarchy ? 700 : 600;
+  color: Tema.omarchy ? Tema.tenue : Tema.texto;
+}
+export component Valor inherits Letra {
+  font-size: Tema.omarchy ? 12px : 14px;
+  font-weight: Tema.omarchy ? 700 : 400;
+  color: Tema.omarchy ? Tema.texto : Tema.enfasis;
+  horizontal-alignment: right;
+}
+
+// El borde de una ventana sin marco.
+export component Contorno inherits Rectangle {
+  border-width: Tema.omarchy ? 2px : 0px;
+  border-color: Tema.acento;
+}
+
 // Una tarjeta. Al abrir la ventana suben a su sitio una detrás de otra.
 export component Tarjeta inherits Rectangle {
   in property <bool> dentro: true;
@@ -41,6 +75,7 @@ export component Tarjeta inherits Rectangle {
   in property <length> aire-alto: 14px;
   in property <length> hueco: 0px;
   in property <length> alto-minimo: 0px;
+  in property <bool> raya: true;              // en Omarchy no hay tarjetas: las separa una raya
   property <float> paso: dentro ? 1 : 0;
   animate paso {
     duration: !Tema.movimiento || !root.dentro ? 0ms : 450ms;
@@ -53,11 +88,12 @@ export component Tarjeta inherits Rectangle {
     y: (1 - root.paso) * 16px;
     height: 100%;
     opacity: root.paso;
-    background: Tema.tarjeta;
-    border-radius: 8px;
+    background: Tema.omarchy ? transparent : Tema.tarjeta;
+    border-radius: Tema.redondo(8px);
+    if Tema.omarchy && root.raya: Rectangle { y: 0; height: 1px; background: Tema.linea; }
     caja := VerticalLayout {
-      padding-left: root.aire; padding-right: root.aire;
-      padding-top: root.aire-alto; padding-bottom: root.aire-alto;
+      padding-left: Tema.omarchy ? 0px : root.aire; padding-right: self.padding-left;
+      padding-top: !Tema.omarchy ? root.aire-alto : root.raya ? min(root.aire-alto, 14px) : 0px; padding-bottom: Tema.omarchy ? 2px : root.aire-alto;
       spacing: root.hueco;
       @children
     }
@@ -80,17 +116,17 @@ export component Boton inherits Rectangle {
   callback pulsar-derecho();
   min-width: rotulo.preferred-width + 2 * aire;
   min-height: 32px;
-  border-radius: 6px;
-  background: puesto ? Tema.enfasis : liso ? transparent : Tema.boton;
-  border-width: marcado && !puesto ? 2px : liso ? 0px : 1px;
+  border-radius: Tema.redondo(6px);
+  background: puesto ? Tema.elegido : liso ? transparent : Tema.boton;
+  border-width: Tema.omarchy ? (puesto || liso ? 0px : 1px) : marcado && !puesto ? 2px : liso ? 0px : 1px;
   border-color: puesto || marcado ? Tema.enfasis : Tema.linea-boton;
   opacity: activo ? 1 : 0.4;
   accessible-role: button;
   accessible-label: nombre;
   accessible-enabled: activo;
   accessible-action-default => { if (root.activo) { root.pulsar(); } }
-  Rectangle { border-radius: 6px; background: toque.has-hover || foco.has-focus ? Tema.encima : transparent; }
-  if foco.has-focus: Rectangle { border-radius: 6px; border-width: 2px; border-color: Tema.texto; }
+  Rectangle { border-radius: Tema.redondo(6px); background: toque.has-hover || foco.has-focus ? Tema.encima : transparent; }
+  if foco.has-focus: Rectangle { border-radius: Tema.redondo(6px); border-width: 2px; border-color: Tema.texto; }
   rotulo := Letra {
     x: 0; width: 100%;
     horizontal-alignment: center;
@@ -98,7 +134,7 @@ export component Boton inherits Rectangle {
     text: root.texto;
     font-size: root.letra;
     font-weight: root.peso;
-    color: root.puesto ? Tema.sobre-enfasis : root.apagado ? Tema.tenue : Tema.texto;
+    color: root.puesto ? Tema.sobre-elegido : root.apagado ? Tema.tenue : Tema.texto;
   }
   foco := FocusScope {
     enabled: root.activo;
@@ -121,17 +157,17 @@ component Perilla inherits Rectangle {
   in property <bool> puesto;
   in property <bool> encima;
   in property <bool> con-foco;
-  width: 40px; height: 20px; border-radius: 10px;
-  background: puesto ? Tema.enfasis : transparent;
-  border-width: puesto ? 0px : 1px;
-  border-color: Tema.tenue;
+  width: Tema.omarchy ? 34px : 40px; height: Tema.omarchy ? 18px : 20px; border-radius: Tema.redondo(10px);
+  background: Tema.omarchy ? (puesto ? Tema.elegido : Tema.boton) : puesto ? Tema.enfasis : transparent;
+  border-width: puesto && !Tema.omarchy ? 0px : 1px;
+  border-color: Tema.omarchy ? Tema.linea-boton : Tema.tenue;
   Rectangle {
-    width: root.encima ? 12px : 10px; height: self.width; border-radius: self.width / 2;
-    x: root.puesto ? parent.width - self.width - 4px : 4px;
-    background: root.puesto ? Tema.sobre-enfasis : Tema.tenue;
+    width: Tema.omarchy ? 12px : root.encima ? 12px : 10px; height: self.width; border-radius: Tema.redondo(self.width / 2);
+    x: root.puesto ? parent.width - self.width - (Tema.omarchy ? 3px : 4px) : Tema.omarchy ? 3px : 4px;
+    background: root.puesto ? (Tema.omarchy ? Tema.texto : Tema.sobre-enfasis) : Tema.tenue;
     animate x { duration: Tema.movimiento ? 150ms : 0ms; easing: ease-out; }
   }
-  if root.con-foco: Rectangle { border-radius: 10px; border-width: 2px; border-color: Tema.texto; }
+  if root.con-foco: Rectangle { border-radius: Tema.redondo(10px); border-width: 2px; border-color: Tema.texto; }
 }
 
 component Teclas inherits FocusScope {
@@ -165,7 +201,7 @@ export component Interruptor inherits Rectangle {
   in property <string> pista;
   in property <bool> puesto;
   in property <bool> activo: true;
-  in property <length> alto-minimo: 56px;
+  in property <length> alto-minimo: Tema.omarchy ? 44px : 56px;
   callback cambiar();
   min-height: max(alto-minimo, fila.min-height);
   accessible-role: switch;
@@ -180,7 +216,7 @@ export component Interruptor inherits Rectangle {
     @children
     VerticalLayout {
       alignment: center;
-      padding-top: root.pista != "" ? 10px : 4px; padding-bottom: self.padding-top; spacing: 2px;
+      padding-top: root.pista == "" ? 4px : Tema.omarchy ? 6px : 10px; padding-bottom: self.padding-top; spacing: 2px;
       horizontal-stretch: 1;
       Letra { text: root.titulo; font-weight: 500; wrap: word-wrap; }
       if root.pista != "": Pista { text: root.pista; }
@@ -216,9 +252,13 @@ export component Deslizador inherits Rectangle {
   function ir(v: int) {
     if (clamp(v, minimo, maximo) != valor) { mover(clamp(v, minimo, maximo)); }
   }
-  Rectangle { x: 10px; width: root.largo; height: 4px; border-radius: 2px; background: Tema.carril; }
-  Rectangle { x: 10px; width: root.sitio; height: 4px; border-radius: 2px; background: Tema.enfasis; }
-  Rectangle {
+  Rectangle { x: 10px; width: root.largo; height: 4px; border-radius: Tema.redondo(2px); background: Tema.carril; }
+  Rectangle { x: 10px; width: root.sitio; height: 4px; border-radius: Tema.redondo(2px); background: Tema.enfasis; }
+  if Tema.omarchy: Rectangle {
+    x: root.sitio + 3px; width: 14px; height: 14px; border-radius: 7px; background: Tema.texto;
+    if foco.has-focus: Rectangle { width: 20px; height: 20px; border-radius: 10px; border-width: 2px; border-color: Tema.acento; }
+  }
+  if !Tema.omarchy: Rectangle {
     x: root.sitio; width: 20px; height: 20px; border-radius: 10px;
     background: Tema.tarjeta; border-width: foco.has-focus ? 2px : 1px; border-color: foco.has-focus ? Tema.texto : Tema.borde;
     Rectangle { width: toque.pressed ? 10px : toque.has-hover ? 14px : 12px; height: self.width; border-radius: self.width / 2; background: Tema.enfasis; }
@@ -253,11 +293,27 @@ export component Enlace inherits Boton {
   letra-enlace := Letra { text: root.rotulo; color: root.tinta; font-weight: 600; }
 }
 
+// Lo de arriba del todo en Omarchy: el icono de la app, su nombre y cómo está. Lo que lleve dentro va a la derecha.
+export component Cabecera inherits HorizontalLayout {
+  in property <image> icono;
+  in property <string> titulo;
+  in property <string> estado;
+  in property <color> tinta: Tema.tenue;
+  spacing: 12px; min-height: 40px;
+  VerticalLayout { alignment: center; Image { width: 32px; height: 32px; source: root.icono; } }
+  VerticalLayout {
+    alignment: center; spacing: 3px; horizontal-stretch: 1;
+    Letra { text: root.titulo; font-size: 15px; font-weight: 700; overflow: elide; }
+    Pista { text: root.estado; font-size: 11px; font-weight: 700; color: root.tinta; }
+  }
+  VerticalLayout { alignment: center; @children }
+}
+
 export component Aviso inherits Rectangle {
   in property <string> texto;
   in property <color> tinta;
   in property <string> dibujo;
-  border-radius: 6px;
+  border-radius: Tema.redondo(6px);
   HorizontalLayout {
     padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 10px;
     VerticalLayout {

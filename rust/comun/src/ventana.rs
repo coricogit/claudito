@@ -62,6 +62,19 @@ pub fn como_panel(h: HWND, borde: u32) {
     atributo(h, 34, borde as i32); // DWMWA_BORDER_COLOR
 }
 
+/// Con las esquinas rectas y sin el borde de Windows: el suyo lo dibuja la ventana.
+pub fn recta(h: HWND) {
+    atributo(h, 33, 1);
+    atributo(h, 34, -2); // DWMWA_COLOR_NONE
+}
+
+/// El color de la barra de título y de su texto. `None`, los de Windows.
+pub fn color_del_titulo(h: HWND, c: Option<(u32, u32)>) {
+    let (f, t) = c.map_or((-1, -1), |(f, t)| (f as i32, t as i32));
+    atributo(h, 35, f); // DWMWA_CAPTION_COLOR
+    atributo(h, 36, t);
+}
+
 /// El área de trabajo y la pantalla entera donde está un punto.
 pub fn pantalla_de(x: i32, y: i32) -> (RECT, RECT) {
     let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };

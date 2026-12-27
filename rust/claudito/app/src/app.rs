@@ -2,6 +2,7 @@
 use crate::{escena::{Aspecto, Escena, Pide}, icono::{self, Cara, Humor}, letrero, tecla::Tecla, textos::*, trabajo::{Trabajo, Uso}, ventana, vista::{self, Elegido, Marcha, Tinta}, Datos, Panel};
 use claudito_nucleo::{actividad::{self, Avisador, Campanas, Que, Seguidor, Vista}, ajustes::Ajustes, colores, dia::{self, Diario}, foco, instalar, limites::{self, Aviso, Muestra}, pantalla::{DeWindows, Tapado, Ventanas}, renueva, respuestas, rutas, sonidos, temporada};
 use comun::{actualizar::Version, archivos, bandeja::*, hora::ahora, tema, ventana as win};
+use marco::menu::Renglon;
 use serde_json::json;
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::{cell::{Cell, RefCell}, collections::HashMap, fs, path::PathBuf, rc::Rc, sync::atomic::{AtomicBool, Ordering}, time::{Duration, Instant}};
@@ -12,9 +13,11 @@ const WEB: &str = "https://claude.ai/settings/usage";
 /// Con una actualización lista, cuántas miradas seguidas (cada 15 s) tiene que estar todo tranquilo.
 const TRANQUILAS: u32 = 4;
 
+marco::menu_propio!();
+
 /// Lo que hace cada línea del menú.
 #[derive(Clone, Debug, PartialEq)]
-enum Accion { Uso, Tamano(&'static str), Piel(&'static str), Rotulo(&'static str), Ropa(&'static str), Cambia(&'static str, bool), Contestar(bool), Arranque(bool), Salir }
+pub enum Accion { Uso, Tamano(&'static str), Piel(&'static str), Rotulo(&'static str), Ropa(&'static str), Cambia(&'static str, bool), Contestar(bool), Arranque(bool), Salir }
 
 struct Lo {
     uso: Uso,
@@ -39,6 +42,7 @@ pub struct App {
     escena: Rc<Escena>,
     panel: Panel,
     marco: marco::Panel,
+    menu_suyo: Rc<MenuPropio>,
     bandeja: RefCell<Option<Bandeja>>,
     ajustes: Ajustes,
     datos: PathBuf,
@@ -161,6 +165,60 @@ impl Ventanas for Conmigo {
     }
 }
 
+/// Lo que el menú necesita saber, además de los ajustes. Lo que es `None` no sale.
+pub struct DelMenu { /// En Omarchy es estrecho.
+    pub corto: bool, pub uso: String, pub contesta: Option<bool>, pub arranca: Option<bool>, pub renueva: bool }
+
+pub fn renglones_de(ajustes: &Ajustes, x: &DelMenu) -> (Vec<Renglon>, Vec<Accion>) {
+    let acciones = RefCell::new(vec![]);
+    let si = |k: &str| ajustes.si(k, de_fabrica(k));
+    let nombre = |k: &str| Some(t(&format!("corto.{k}"))).filter(|s| x.corto && !s.is_empty()).unwrap_or(t(k));
+    let una = |a: Accion, glifo, texto: &str| {
+        acciones.borrow_mut().push(a);
+        Renglon::hace(acciones.borrow().len() - 1, glifo, texto)
+    };
+    let marca = |k: &'static str| una(Accion::Cambia(k, !si(k)), "", nombre(nombre_del_menu(k))).puesto(si(k));
+    let varias = |que: fn(&'static str) -> Accion, claves: &[&'static str], elegida: &str| claves.iter().map(|k| una(que(k), "", nombre(k)).puesto(elegida == *k)).collect::<Vec<_>>();
+    let texto = |k: &str, defecto: &str| Some(ajustes.texto(k)).filter(|s| !s.is_empty()).unwrap_or(defecto.into());
+    let (tamano, piel, rotulo, estacion) = (texto("size", "medium"), texto("skin", "coral"), texto("caption", "bubble"), texto("season", "auto"));
+
+    let mut rotulos = varias(Accion::Rotulo, &["bubble", "classic"], &rotulo);
+    rotulos.push(marca("captionAuto").raya());
+    let hoy = t(temporada::de_hoy(si("wearHolidays"))).to_lowercase();
+    let mut ropas = vec![una(Accion::Ropa("auto"), "", &con("auto", &[&hoy])).puesto(estacion == "auto")];
+    for grupo in [&temporada::ESTACIONES[..], &temporada::FIESTAS[..], &["none"]] {
+        ropas.extend(varias(Accion::Ropa, grupo, &estacion).into_iter().enumerate().map(|(i, r)| if i == 0 { r.raya() } else { r }));
+    }
+    ropas.extend([marca("wearHat").raya(), marca("wearOutfit"), marca("wearHolidays")]);
+    let aspecto = vec![
+        Renglon::mas("", t("size"), varias(Accion::Tamano, &TAMANOS.map(|x| x.0), &tamano)).valor(t(&tamano)),
+        Renglon::mas("", t("skin"), varias(Accion::Piel, &colores::NOMBRES, &piel)).valor(nombre(&piel)),
+        Renglon::mas("", t("caption"), rotulos),
+        Renglon::mas("", t("season"), ropas),
+        marca("onTop").raya(),
+        marca("gravity"),
+    ];
+    let avisos = vec![marca("notifyWaiting"), marca("notifyDone"), marca("notifyLimit"), marca("sounds").raya()];
+    let esconderse = vec![marca("hideFull"), marca("hideGames"), marca("respectQuiet")];
+    let mut mas = vec![marca("askLimits"), marca("hotkey")];
+    mas.extend(x.arranca.map(|s| una(Accion::Arranque(!s), "", t("autostart")).puesto(s)));
+    if x.renueva {
+        mas.push(marca("autoUpdate"));
+    }
+    mas.push(Renglon::dato(concat!("Claudito ", env!("CARGO_PKG_VERSION"))).raya());
+
+    let mut v = vec![una(Accion::Uso, "\u{E9D9}", nombre("usage")).valor(&*x.uso), Renglon { glifo: "\u{E7B3}", ..marca("visible") }];
+    v.extend(x.contesta.map(|s| una(Accion::Contestar(!s), "\u{E8D7}", nombre("answer")).puesto(s)));
+    v.extend([
+        Renglon::mas("\u{E790}", t("look"), aspecto).raya(),
+        Renglon::mas("\u{EA8F}", t("notify"), avisos),
+        Renglon::mas("\u{ED1A}", t("hide"), esconderse),
+        Renglon::mas("\u{E712}", t("more"), mas),
+        una(Accion::Salir, "\u{E7E8}", t("quit")).raya(),
+    ]);
+    (v, acciones.into_inner())
+}
+
 impl App {
     fn nueva() -> Rc<Self> {
         let (ajustes, datos, a) = (Ajustes::default(), rutas::datos(), ahora());
@@ -174,6 +232,7 @@ impl App {
             escena: Escena::nueva(Aspecto::default(), |p| luego(move |a| a.de_la_escena(p))),
             panel: Panel::new().expect("el panel"),
             marco: marco::Panel::default(),
+            menu_suyo: MenuPropio::nuevo(),
             bandeja: RefCell::default(),
             trabajo: Trabajo::nuevo(|u| luego(move |a| a.con_el_uso(u))),
             ajustes, datos,
@@ -181,7 +240,7 @@ impl App {
             tapado: RefCell::default(),
             esta_tapado: Cell::default(),
             callado: Cell::default(),
-            aspecto: Cell::new(tema::leer()),
+            aspecto: Cell::new(tema::leer_con_barra()),
             tinta: Cell::default(),
             tecla: RefCell::default(),
             de_aviso: RefCell::default(),
@@ -399,7 +458,8 @@ impl App {
             let lo = &mut *self.lo.borrow_mut();
             lo.ropa = (si("wearHat"), si("wearOutfit"));
             lo.piel = colores::de(&self.ajustes.texto("skin"), self.aspecto.get().enfasis);
-            self.tinta.set(Some(vista::vestir(&self.panel, self.aspecto.get().apps_claras, win::con_movimiento(), lo.piel.frente)));
+            marco::vestir!(&self.escena.w, crate::Tema, self.aspecto.get());
+            self.tinta.set(Some(vista::vestir(&self.panel, self.aspecto.get(), lo.piel.frente)));
             self.pintar_icono(lo);
         }
         self.escena.aspecto(self.como_es());
@@ -430,7 +490,9 @@ impl App {
                 b.cambiar(&nuevo.1, &icono::de_bandeja(&nuevo.0));
             }
             let d = self.panel.global::<Datos>();
-            d.set_cara(icono::imagen(&icono::puntos(&Cara { llama: false, ..nuevo.0.clone() })));
+            let cara = Cara { llama: false, ..nuevo.0.clone() };
+            d.set_cara(icono::imagen(&icono::puntos(&cara)));
+            d.set_icono(icono::grande(&cara));
             d.set_haciendo(lo.letrero.frase.as_str().into());
             lo.icono = Some(nuevo);
         }
@@ -488,7 +550,7 @@ impl App {
         self.panel.set_dentro(false);
         self.lo.borrow_mut().elegido.con_correo = false;
         let preparar = || {
-            marco::vestir_panel(self.panel.window(), self.aspecto.get().apps_claras);
+            marco::vestir_panel(self.panel.window(), self.aspecto.get());
             self.pintar_panel();
             self.panel.invoke_al_principio();
             self.medir();
@@ -501,7 +563,7 @@ impl App {
     }
 
     fn medir(&self) {
-        self.marco.medir(self.panel.window(), 420.0, self.panel.get_alto().min(720.0));
+        self.marco.medir(self.panel.window(), 420.0, self.panel.get_alto().min(if self.aspecto.get().omarchy.is_some() { 900.0 } else { 720.0 }));
     }
 
     fn esconder(self: &Rc<Self>) {
@@ -571,10 +633,11 @@ impl App {
                 self.ir_a(&s);
             }
             Suceso::Tema => {
-                let nuevo = tema::leer();
+                let nuevo = tema::leer_con_barra();
                 if self.aspecto.replace(nuevo) != nuevo {
                     self.vestir();
-                    marco::vestir_panel(self.panel.window(), nuevo.apps_claras);
+                    marco::vestir_panel(self.panel.window(), nuevo);
+                    self.medir();
                 }
             }
             Suceso::FinDeSesion => self.guardar_dia(),
@@ -582,61 +645,40 @@ impl App {
         }
     }
 
-    fn lineas(&self) -> (Vec<Linea>, Vec<Accion>) {
-        let mut v = vec![];
-        let mut pon = |a: Accion| {
-            v.push(a);
-            v.len() - 1
-        };
-        let texto = |k: &str, defecto: &str| Some(self.ajustes.texto(k)).filter(|s| !s.is_empty()).unwrap_or(defecto.into());
-        let mut marca = |k: &'static str| Linea::Marca(pon(Accion::Cambia(k, !self.si(k))), t(nombre_del_menu(k)).into(), self.si(k));
-        let (visible, limites, encima, completas, juegos, silencio, gravedad, tecla) = (marca("visible"), marca("askLimits"), marca("onTop"), marca("hideFull"), marca("hideGames"), marca("respectQuiet"), marca("gravity"), marca("hotkey"));
-        let avisos = vec![marca("notifyWaiting"), marca("notifyDone"), marca("notifyLimit"), Linea::Raya, marca("sounds")];
-        let (callado, renovar) = (marca("captionAuto"), marca("autoUpdate"));
-        let ropa = [marca("wearHat"), marca("wearOutfit"), marca("wearHolidays")];
-        let mut una = |a: Accion, k: &str, si: bool| Linea::Marca(pon(a), t(k).into(), si);
-        let (tamano, piel, rotulo, estacion) = (texto("size", "medium"), texto("skin", "coral"), texto("caption", "bubble"), texto("season", "auto"));
-        let tamanos = TAMANOS.iter().map(|x| una(Accion::Tamano(x.0), x.0, tamano == x.0)).collect();
-        let pieles = colores::NOMBRES.iter().map(|x| una(Accion::Piel(x), x, piel == *x)).collect();
-        let mut rotulos: Vec<Linea> = ["bubble", "classic"].iter().map(|x| una(Accion::Rotulo(x), x, rotulo == *x)).collect();
-        rotulos.extend([Linea::Raya, callado]);
-        let hoy = t(temporada::de_hoy(self.si("wearHolidays"))).to_lowercase();
-        let mut ropas = vec![match una(Accion::Ropa("auto"), "auto", estacion == "auto") { Linea::Marca(n, _, si) => Linea::Marca(n, con("auto", &[&hoy]), si), l => l }];
-        ropas.extend(temporada::ESTACIONES.iter().map(|x| una(Accion::Ropa(x), x, estacion == *x)));
-        ropas.push(Linea::Raya);
-        ropas.extend(temporada::FIESTAS.iter().map(|x| una(Accion::Ropa(x), x, estacion == *x)));
-        ropas.extend([Linea::Raya, una(Accion::Ropa("none"), "none", estacion == "none"), Linea::Raya]);
-        ropas.extend(ropa);
+    fn renglones(&self) -> (Vec<Renglon>, Vec<Accion>) {
+        let a = ahora();
         // Una copia de desarrollo no toca el arranque ni los ganchos de quien la prueba.
         let suya = !de_desarrollo() || std::env::var_os("CLAUDE_CONFIG_DIR").is_some();
-        let contesta = respuestas::puesto(&self.datos) && instalar::con_respuestas(&instalar::ajustes_de_claude());
-        let contestar = suya.then(|| una(Accion::Contestar(!contesta), "answer", contesta));
-        let arranca = instalar::arranca();
-        let arranque = (!de_desarrollo()).then(|| una(Accion::Arranque(!arranca), "autostart", arranca));
-        let mut m = vec![visible, Linea::Opcion(pon(Accion::Uso), t("usage").into()), limites];
-        m.extend(contestar);
-        m.extend([Linea::Raya, Linea::Mas(t("size").into(), tamanos), Linea::Mas(t("skin").into(), pieles), Linea::Mas(t("caption").into(), rotulos), Linea::Mas(t("season").into(), ropas), encima, Linea::Mas(t("notify").into(), avisos)]);
-        m.extend([completas, juegos, silencio, gravedad, tecla]);
-        m.extend(arranque);
-        m.extend(instalada().map(|_| renovar));
-        m.extend([Linea::Raya, Linea::Dato(concat!("Claudito ", env!("CARGO_PKG_VERSION")).into()), Linea::Opcion(pon(Accion::Salir), t("quit").into())]);
-        (m, v)
+        renglones_de(&self.ajustes, &DelMenu {
+            corto: self.aspecto.get().omarchy.is_some(),
+            uso: self.lo.borrow().uso.leidos.limites.a_dia(a).peor().map(|l| tanto(Some(l.pct))).unwrap_or_default(),
+            contesta: suya.then(|| respuestas::puesto(&self.datos) && instalar::con_respuestas(&instalar::ajustes_de_claude())),
+            arranca: (!de_desarrollo()).then(instalar::arranca),
+            renueva: instalada().is_some(),
+        })
     }
 
     fn menu(self: &Rc<Self>) {
-        let (lineas, acciones) = self.lineas();
+        let (filas, acciones) = self.renglones();
         self.lo.borrow_mut().acciones = acciones;
         self.menu_en.set(Some(Instant::now()));
-        let (x, y) = win::raton();
-        let (area, _) = win::pantalla_de(x, y);
-        let s = Sitio { x, y, encima: y > (area.top + area.bottom) / 2, hacia: if x > (area.left + area.right) / 2 { -1 } else { 1 } };
-        menu(lineas, s, |n| luego(move |a| {
+        let elegir = |n: usize| luego(move |a| {
             let que = a.lo.borrow().acciones.get(n).cloned();
             a.menu_en.set(None);
             if let Some(q) = que {
                 a.hacer(&q);
             }
-        }));
+        });
+        let aspecto = self.aspecto.get();
+        if aspecto.omarchy.is_some() {
+            self.esconder();
+            let frase = self.lo.borrow().letrero.frase.clone();
+            return self.menu_suyo.abrir(self.panel.get_icono(), "Claudito", &frase, filas, aspecto, elegir);
+        }
+        let (x, y) = win::raton();
+        let (area, _) = win::pantalla_de(x, y);
+        let s = Sitio { x, y, encima: y > (area.top + area.bottom) / 2, hacia: if x > (area.left + area.right) / 2 { -1 } else { 1 } };
+        menu(marco::menu::lineas(&filas), s, elegir);
     }
 
     fn hacer(self: &Rc<Self>, que: &Accion) {
@@ -747,5 +789,35 @@ fn nombre_del_menu(k: &'static str) -> &'static str {
         "visible" => "show",
         "autoUpdate" => "update",
         k => k,
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use marco::menu::Que;
+
+    fn aplanar<'a>(v: &'a [Renglon], a: &mut Vec<&'a Renglon>) {
+        for r in v {
+            if let Que::Mas(d) = &r.que { aplanar(d, a) } else { a.push(r) }
+        }
+    }
+
+    #[test]
+    fn el_menu_lleva_todo_y_cada_cosa_a_lo_suyo() {
+        for corto in [false, true] {
+            let (v, acciones) = renglones_de(&Ajustes::default(), &DelMenu { corto, uso: "61 %".into(), contesta: Some(true), arranca: Some(false), renueva: true });
+            let mut filas = vec![];
+            aplanar(&v, &mut filas);
+            let numeros: std::collections::BTreeSet<usize> = filas.iter().filter_map(|r| if let Que::Hacer(n) = r.que { Some(n) } else { None }).collect();
+            assert_eq!(numeros, (0..acciones.len()).collect());
+            assert!(filas.iter().all(|r| !r.texto.is_empty()));
+            let de = |a: &Accion| filas.iter().find(|r| matches!(r.que, Que::Hacer(n) if acciones[n] == *a));
+            assert_eq!(de(&Accion::Contestar(false)).and_then(|r| r.puesto), Some(true));
+            assert_eq!(de(&Accion::Arranque(true)).and_then(|r| r.puesto), Some(false));
+            for k in ["visible", "askLimits", "onTop", "hideFull", "hideGames", "respectQuiet", "gravity", "hotkey", "notifyWaiting", "notifyDone", "notifyLimit", "sounds", "captionAuto", "autoUpdate", "wearHat", "wearOutfit", "wearHolidays"] {
+                assert_eq!(acciones.iter().filter(|a| matches!(a, Accion::Cambia(x, _) if *x == k)).count(), 1, "{k}");
+            }
+        }
     }
 }

@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "claudito"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "claudito-nucleo",
  "comun",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "claudito-ganchos"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "claudito-nucleo",
 ]
