@@ -90,6 +90,11 @@ pub fn de_bandeja(c: &Cara) -> Vec<u8> {
     (0..LADO * LADO).flat_map(|i| l.v[(i / LADO / n) * 16 + i % LADO / n]).collect()
 }
 
+/// La misma, para lo alto del menú y del panel.
+pub fn grande(c: &Cara) -> slint::Image {
+    slint::Image::from_rgba8_premultiplied(slint::SharedPixelBuffer::clone_from_slice(&de_bandeja(c), LADO as u32, LADO as u32))
+}
+
 pub fn imagen(l: &Lienzo) -> slint::Image {
     let mut b = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(l.ancho as u32, l.alto as u32);
     for (p, c) in b.make_mut_slice().iter_mut().zip(&l.v) {

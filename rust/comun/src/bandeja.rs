@@ -59,6 +59,16 @@ fn barra_nueva() -> u32 {
     *M.get_or_init(|| unsafe { RegisterWindowMessageW(ancho("TaskbarCreated").as_ptr()) })
 }
 
+/// Windows Bar cambió su aspecto: se manda a todas las ventanas, y solo lo entienden las de la bandeja de esta casa.
+fn aspecto_nuevo() -> u32 {
+    static M: OnceLock<u32> = OnceLock::new();
+    *M.get_or_init(|| unsafe { RegisterWindowMessageW(ancho("CoricoAspecto").as_ptr()) })
+}
+
+pub(crate) fn avisar_del_aspecto() {
+    unsafe { PostMessageW(HWND_BROADCAST, aspecto_nuevo(), 0, 0) };
+}
+
 fn copiar(destino: &mut [u16], texto: &str) {
     let mut t: Vec<u16> = texto.encode_utf16().take(destino.len() - 1).collect();
     t.push(0);
@@ -170,6 +180,7 @@ unsafe extern "system" fn proceso(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRES
             _ => {}
         },
         WM_ENDSESSION if w != 0 => avisar(Suceso::FinDeSesion),
+        _ if m == aspecto_nuevo() => avisar(Suceso::Tema),
         _ if m == barra_nueva() => poner(h, NIM_ADD), // el Explorador se reinició
         _ => return unsafe { DefWindowProcW(h, m, w, l) },
     }

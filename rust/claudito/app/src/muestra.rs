@@ -1,7 +1,7 @@
 //! Claudito y su panel dibujados en memoria, con datos de mentira: `--muestra <carpeta>`.
 use crate::{escena::{Aspecto, Escena}, icono::{self, Cara, Humor}, letrero, trabajo::Uso, vista::{self, Elegido, Marcha}, Datos, Panel};
 use claudito_nucleo::{actividad::{Agente, Cuentas, Vista}, colores, dia::{Diario, Tramo}, limites::{Limite, Limites}, plan::{Leidos, Problema}, respuestas::Peticion, uso::{Cuenta, Logro, Sesion, Tokens, Totales}};
-use comun::{hora::ahora, tema::Color};
+use comun::{hora::ahora, tema::{self, Color, Omarchy}};
 use slint::ComponentHandle;
 use std::path::Path;
 
@@ -9,10 +9,11 @@ fn v(modo: &str, herramienta: &str, detalle: &str, proyecto: &str) -> Vista {
     Vista { modo: modo.into(), herramienta: herramienta.into(), detalle: detalle.into(), proyecto: proyecto.into(), sesion: proyecto.into(), ts: 100.0, turno: 1.0, ..Default::default() }
 }
 
-fn escenas(carpeta: &Path, camara: &marco::muestra::Camara) {
+fn escenas(carpeta: &Path, camara: &marco::muestra::Camara, aspecto: tema::Aspecto, delante: &str) {
     let espera = Vista { vuelve: "terminal".into(), ..v("waiting", "Bash", "Ver los cambios", "corico-rust") };
     let larga = "git log --oneline --graph --all\n".repeat(11) + &"x".repeat(140);
     let a = |id: &str, m: &str| Agente { id: id.into(), modo: m.into(), ..Default::default() };
+    #[allow(clippy::type_complexity)]
     let casos: Vec<(&str, Vista, Vec<Vista>, usize, Option<&str>, Option<f64>, Aspecto, f32)> = vec![
         ("editando", Vista { tareas: (3, 7), ..v("build", "Edit", "escena.rs", "corico-rust") }, vec![], 0, None, None, Aspecto { gorro: "christmas".into(), traje: "christmas".into(), ..Default::default() }, 1.0),
         ("grupo", Vista { agentes: vec![a("1", "search"), a("2", "terminal"), a("3", "explore"), a("4", "build")], ..v("lead", "Agent", "buscar los usos", "corico-rust") }, vec![Vista { vuelve: "build".into(), ..v("waiting", "", "", "minipantalla") }, v("thinking", "", "", "web"), v("idle", "", "", "notas")], 2, None, Some(85.0), Aspecto { piel: colores::de("kanagawa", Color::hex(0)), ..Default::default() }, 1.0),
@@ -28,12 +29,13 @@ fn escenas(carpeta: &Path, camara: &marco::muestra::Camara) {
         let e = Escena::nueva(asp, |_| {});
         let p = pide.map(|t| Peticion { id: "1".into(), herramienta: "Bash".into(), texto: t.into() });
         let l = letrero::hacer(&vista, limite.map(|pct| Limite { pct, reinicio: Some(9e9) }), p.as_ref(), 100.0);
+        marco::vestir!(&e.w, crate::Tema, aspecto);
         e.poner(&vista, l, limite, otras, mas, p);
         e.w.show().expect("show");
         let w = camara.ultima();
         let medida = e.sin_ventana(escala, 12);
         let detras = image::RgbImage::from_fn((medida.0 * escala) as u32 + 2, (medida.1 * escala) as u32 + 2, |x, y| image::Rgb([(60 + x / 12) as u8, (90 + y / 9) as u8, 130]));
-        camara.foto_de(&w, Some(&detras), &carpeta.join(format!("{nombre}.png")), escala, || medida);
+        camara.foto_de(&w, Some(&detras), &carpeta.join(format!("{delante}{nombre}.png")), escala, || medida);
     }
 }
 
@@ -71,25 +73,47 @@ fn mentira(a: f64) -> (Uso, Diario) {
 pub fn hacer(carpeta: &Path) {
     std::fs::create_dir_all(carpeta).expect("carpeta");
     let camara = marco::muestra::Camara::nueva();
-    escenas(carpeta, &camara);
     let a = ahora();
     let (u, diario) = mentira(a);
     let hoy = claudito_nucleo::dia::resumen(&diario, a);
     let m = Marcha::nueva(u.leidos.limites, &[(a - 1500.0, 40.0, u.leidos.limites.cinco.and_then(|c| c.reinicio)), (a - 10.0, 61.0, u.leidos.limites.cinco.and_then(|c| c.reinicio))], a);
-    for (nombre, uso, clara, pestana, escala) in [("panel", &u, false, 0, 1.0), ("panel-claro", &u, true, 0, 1.0), ("actividad", &u, false, 1, 1.0), ("actividad-clara", &u, true, 1, 1.25), ("panel-vacio", &Uso::default(), false, 0, 1.0), ("actividad-vacia", &Uso::default(), true, 1, 1.0)] {
+    let o = Omarchy { fondo: Color::hex(0x1A1B26), texto: Color::hex(0xC0CAF5), tenue: Color::hex(0x8A91B0), acento: Color::hex(0x7AA2F7), bien: Color::hex(0x9ECE6A), ojo: Color::hex(0xE0AF68), mal: Color::hex(0xF7768E) };
+    let omarchy = tema::Aspecto { apps_claras: false, barra_clara: false, enfasis: o.acento, omarchy: Some(o) };
+    escenas(carpeta, &camara, tema::Aspecto { omarchy: None, ..omarchy }, "");
+    escenas(carpeta, &camara, omarchy, "om-");
+    let cara = Cara { humor: Humor::Feliz, gorro: "winter".into(), traje: "winter".into(), piel: colores::CORAL, llama: false, parpadea: false };
+    for (nombre, uso, clara, pestana, escala) in [("om-panel", &u, false, 0, 1.0), ("om-actividad", &u, false, 1, 1.0), ("om-vacio", &Uso::default(), false, 0, 1.0), ("panel", &u, false, 0, 1.0), ("panel-claro", &u, true, 0, 1.0), ("actividad", &u, false, 1, 1.0), ("actividad-clara", &u, true, 1, 1.25), ("panel-vacio", &Uso::default(), false, 0, 1.0), ("actividad-vacia", &Uso::default(), true, 1, 1.0)] {
         let vacio = uso.sesion.is_none();
         let w = Panel::new().expect("panel");
         vista::preparar(&w);
-        let tinta = vista::vestir(&w, clara, true, colores::CORAL.frente);
+        let tinta = vista::vestir(&w, if nombre.starts_with("om-") { omarchy } else { tema::Aspecto { apps_claras: clara, barra_clara: clara, omarchy: None, ..omarchy } }, colores::CORAL.frente);
         w.window().dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: escala });
         w.set_pestana(pestana);
         let (m, hoy) = if vacio { Default::default() } else { (m, hoy.clone()) };
         vista::pintar(&w, uso, &m, &hoy, Elegido { periodo: 1, con_correo: false }, a, &tinta);
         let d = w.global::<Datos>();
         d.set_haciendo("Editando escena.rs".into());
-        d.set_cara(icono::imagen(&icono::puntos(&Cara { humor: Humor::Feliz, gorro: "winter".into(), traje: "winter".into(), piel: colores::CORAL, llama: false, parpadea: false })));
+        d.set_cara(icono::imagen(&icono::puntos(&cara)));
+        d.set_icono(icono::grande(&cara));
         w.set_dentro(true);
         w.show().expect("show");
         camara.foto(&carpeta.join(format!("{nombre}.png")), escala, || (420.0, w.get_alto()));
+    }
+    let (filas, _) = crate::app::renglones_de(&claudito_nucleo::ajustes::Ajustes::default(), &crate::app::DelMenu { corto: true, uso: "72 %".into(), contesta: Some(true), arranca: Some(true), renueva: true });
+    let dentro = |v: &[marco::menu::Renglon], i: usize| if let marco::menu::Que::Mas(d) = &v[i].que { d.clone() } else { vec![] };
+    let aspecto = dentro(&filas, 3);
+    let menus = [("om-menu", "", filas.clone()), ("om-menu-ropa", "Ropa", dentro(&aspecto, 3)), ("om-menu-avisos", "Avisos", dentro(&filas, 4)), ("om-menu-esconderse", "Esconderse", dentro(&filas, 5)), ("om-menu-mas", "Más", dentro(&filas, 6)), ("om-menu-aspecto", "Aspecto", aspecto)];
+    for (nombre, titulo, filas) in menus {
+        let w = crate::VentanaMenu::new().expect("el menú");
+        marco::vestir!(&w, crate::Tema, omarchy);
+        w.set_icono(icono::grande(&cara));
+        w.set_titulo("Claudito".into());
+        w.set_estado("Editando escena.rs".into());
+        w.set_dentro(titulo.into());
+        w.set_filas(crate::app::renglones(&filas));
+        w.set_alto_filas(marco::menu::alto(&filas));
+        w.set_elegida(0);
+        w.show().expect("show");
+        camara.foto(&carpeta.join(format!("{nombre}.png")), 1.0, || (w.get_ancho(), w.get_alto()));
     }
 }

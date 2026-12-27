@@ -5,8 +5,12 @@ use slint::{PhysicalPosition, PhysicalSize, Timer, TimerMode, Window};
 use std::{cell::Cell, ptr::null_mut, rc::Rc, time::Duration, time::Instant};
 use windows_sys::Win32::{Foundation::HWND, UI::HiDpi::GetDpiForWindow, UI::WindowsAndMessaging::*};
 
+pub mod menu;
 #[cfg(feature = "muestra")]
 pub mod muestra;
+
+/// Una ventana que se crea la primera vez que hace falta.
+pub type Propio<T> = std::cell::OnceCell<T>;
 
 const HUECO: f32 = 12.0;
 const SIN_MAS: u32 = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
@@ -18,10 +22,50 @@ pub fn asa(w: &Window) -> Option<HWND> {
     }
 }
 
-pub fn vestir_panel(w: &Window, claro: bool) {
+pub fn vestir_panel(w: &Window, a: tema::Aspecto) {
     if let Some(h) = asa(w) {
-        win::como_panel(h, tema::Color::hex(if claro { 0xCFCFCF } else { 0x454545 }).para_windows());
+        win::como_panel(h, tema::Color::hex(if a.apps_claras { 0xCFCFCF } else { 0x454545 }).para_windows());
+        if a.omarchy.is_some() {
+            win::recta(h);
+        }
     }
+}
+
+pub fn de_tema(c: tema::Color) -> slint::Color {
+    slint::Color::from_rgb_u8(c.0, c.1, c.2)
+}
+
+/// El énfasis, ajustado para que se lea.
+pub fn enfasis(a: tema::Aspecto) -> tema::Color {
+    if a.omarchy.is_some() { a.enfasis } else { a.enfasis.ajustado(a.apps_claras, tema::Color::hex(if a.apps_claras { 0xFFFFFF } else { 0x2B2B2B })) }
+}
+
+/// Le pone a una ventana los colores de `ui/base.slint`.
+#[macro_export]
+macro_rules! vestir {
+    ($w:expr, $tema:ty, $a:expr) => {{
+        let (a, t, c) = ($a, slint::ComponentHandle::global::<$tema>($w), $crate::de_tema);
+        let e = $crate::enfasis(a);
+        t.set_claro(a.apps_claras);
+        t.set_movimiento(comun::ventana::con_movimiento());
+        t.set_omarchy(a.omarchy.is_some());
+        if let Some(o) = a.omarchy {
+            t.set_suyo_fondo(c(o.fondo));
+            t.set_suyo_texto(c(o.texto));
+            t.set_suyo_tenue(c(o.tenue));
+            t.set_acento(c(o.acento));
+            t.set_suyo_bien(c(o.bien));
+            t.set_suyo_ojo(c(o.ojo));
+            t.set_suyo_mal(c(o.mal));
+            // Lo puesto se distingue por ser más claro, no por el color.
+            t.set_enfasis(c(o.texto));
+            t.set_sobre_enfasis(c(o.fondo));
+        } else {
+            t.set_enfasis(c(e));
+            t.set_sobre_enfasis(c(e.tinta(a.apps_claras)));
+        }
+        e
+    }};
 }
 
 /// El panel sale junto al icono de la bandeja y se esconde al perder el foco.

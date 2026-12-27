@@ -1,8 +1,9 @@
-import { Tema, Letra, Pista, Tarjeta, Boton, Enlace } from "../../../marco/ui/base.slint";
+import { Tema, Letra, Pista, Titulo, Tarjeta, Boton, Enlace, Cabecera, Contorno } from "../../../marco/ui/base.slint";
+import { VentanaMenu, RenglonMenu } from "../../../marco/ui/menu.slint";
 import { Muneco } from "claudito.slint";
-export { Tema, Muneco }
+export { Tema, Muneco, VentanaMenu, RenglonMenu }
 
-export struct Cupo { nombre: string, tanto: string, anillo: image, reinicio: string, linea: string, pista: string, alarma: bool }
+export struct Cupo { nombre: string, tanto: string, anillo: image, lleno: float, marca: float, reinicio: string, linea: string, breve: string, pista: string, alarma: bool }
 export struct Dato { valor: string, nombre: string, pista: string }
 export struct Tramo { x: float, ancho: float, tinta: color, pista: string }
 export struct Clave { tinta: color, texto: string }
@@ -13,6 +14,7 @@ export struct Logro { texto: string, conseguido: bool, pista: string }
 
 export global Datos {
   in property <image> cara;
+  in property <image> icono;            // la misma, a 32 px: para Omarchy
   in property <string> plan;
   in property <string> haciendo;
   in property <image> anillos;          // los dos límites juntos
@@ -47,6 +49,7 @@ export global Datos {
   in property <int> columnas: 20;
   in property <[Logro]> logros;
   in property <string> version;
+  in property <string> version-corta;
   pure callback t(string) -> string;
   callback elegir-periodo(int);
   callback correo-pulsado();
@@ -69,26 +72,30 @@ component Pasar inherits TouchArea {
   }
 }
 
-component Titulo inherits Letra { font-size: 14px; font-weight: 600; }
+// Lo que se mide va en el color del tema.
+global Tono { out property <color> dato: Tema.omarchy ? Tema.acento : Tema.enfasis; }
 
 component Opciones inherits Rectangle {
   in property <[string]> textos;
   in property <int> puesta;
   callback elegir(int);
-  property <length> cada: (self.width - 6px - (textos.length - 1) * 3px) / textos.length;
-  height: 38px; border-radius: 8px; background: Tema.fondo;
+  // En Omarchy, sueltos y con su borde.
+  property <length> hueco: Tema.omarchy ? 6px : 3px;
+  property <length> margen: Tema.omarchy ? 0px : 3px;
+  property <length> cada: (self.width - 2 * margen - (textos.length - 1) * hueco) / textos.length;
+  height: 32px + 2 * margen; border-radius: Tema.redondo(8px); background: Tema.fondo;
   for t[i] in root.textos: Boton {
-    x: 3px + i * (root.cada + 3px); y: 3px; width: root.cada; height: 32px;
-    texto: t; puesto: i == root.puesta; liso: i != root.puesta; aire: 4px;
+    x: root.margen + i * (root.cada + root.hueco); y: root.margen; width: root.cada; height: 32px;
+    texto: t; puesto: i == root.puesta; liso: i != root.puesta && !Tema.omarchy; aire: 4px; letra: Tema.omarchy ? 12px : 13px;
     pulsar => { root.elegir(i); }
   }
 }
 
 component Lleno inherits Rectangle {
   in property <float> valor;            // de 0 a 1
-  in property <color> tinta: Tema.enfasis;
-  height: 4px; border-radius: 2px; background: Tema.linea;
-  Rectangle { x: 0; width: parent.width * clamp(root.valor, 0, 1); border-radius: 2px; background: root.tinta; }
+  in property <color> tinta: Tono.dato;
+  height: 4px; border-radius: Tema.redondo(2px); background: Tema.linea;
+  Rectangle { x: 0; width: parent.width * clamp(root.valor, 0, 1); border-radius: Tema.redondo(2px); background: root.tinta; }
 }
 
 component Numero inherits Rectangle {
@@ -96,7 +103,7 @@ component Numero inherits Rectangle {
   horizontal-stretch: 1; preferred-width: 1px;
   VerticalLayout {
     alignment: start;
-    Letra { text: d.valor; font-size: 16px; font-weight: 600; overflow: elide; }
+    Letra { text: d.valor; font-size: Tema.omarchy ? 15px : 16px; font-weight: Tema.omarchy ? 700 : 600; overflow: elide; }
     Pista { text: d.nombre; font-size: 11px; wrap: no-wrap; overflow: elide; }
   }
   Pasar { pista: d.pista; }
@@ -127,6 +134,31 @@ component Tarjeta-cupo inherits Rectangle {
   Pasar { pista: c.pista; }
 }
 
+// En Omarchy, en una barra de veinticinco trozos, con una raya donde iría un ritmo parejo.
+component Cupo-en-linea inherits Rectangle {
+  in property <Cupo> c;
+  accessible-role: text;
+  accessible-label: c.nombre + ", " + c.tanto;
+  VerticalLayout {
+    spacing: 7px;
+    HorizontalLayout {
+      Letra { text: c.nombre; horizontal-stretch: 1; }
+      Letra { text: c.tanto; font-size: 15px; font-weight: 700; color: c.alarma ? Tema.mal : Tema.texto; }
+    }
+    trozos := Rectangle {
+      height: 12px;
+      HorizontalLayout { y: 2px; height: 8px; spacing: 3px; for i in 25: Rectangle { horizontal-stretch: 1; background: i * 0.04 < c.lleno ? (c.alarma ? Tema.mal : Tono.dato) : Tema.carril; } }
+      if c.marca >= 0: Rectangle { x: clamp(trozos.width * c.marca - 1px, 0px, trozos.width - 2px); width: 2px; background: Tema.texto; }
+    }
+    HorizontalLayout {
+      spacing: 8px;
+      Pista { text: c.reinicio; font-size: 11px; wrap: no-wrap; }
+      Pista { text: c.breve; font-size: 11px; horizontal-stretch: 1; min-width: 0px; wrap: no-wrap; overflow: elide; horizontal-alignment: right; color: c.alarma ? Tema.mal : Tema.tenue; }
+    }
+  }
+  Pasar { pista: c.pista; }
+}
+
 component Reparto inherits VerticalLayout {
   in property <string> titulo;
   in property <[Parte]> partes;
@@ -149,11 +181,12 @@ export component Panel inherits Window {
   no-frame: true;
   always-on-top: true;
   background: Tema.fondo;
-  default-font-family: "Segoe UI Variable Text";
+  default-font-family: Tema.fuente;
   default-font-size: 13px;
   in property <bool> dentro;
   in-out property <int> pestana;        // 0 ahora, 1 actividad
   out property <length> alto: cabeza.preferred-height + contenido.preferred-height + pie.height;
+  out property <image> icono: Datos.icono;
   callback cerrar();
   callback alto-nuevo();
   changed alto => { root.alto-nuevo(); }
@@ -170,12 +203,18 @@ export component Panel inherits Window {
     cabeza := VerticalLayout {
       x: 0; y: 0; width: 420px; height: self.preferred-height;
       padding: 18px; padding-bottom: 12px; spacing: 14px;
-      HorizontalLayout {
+      if Tema.omarchy: Cabecera {
+        icono: Datos.icono; titulo: Datos.plan; estado: Datos.haciendo;
+        Boton { width: 32px; min-height: 28px; horizontal-stretch: 0; texto: "\u{E72C}"; nombre: Datos.t("refresh"); aire: 0px; letra: 0px; pulsar => { Datos.actualizar(); }
+          Text { text: "\u{E72C}"; font-family: "Segoe Fluent Icons"; font-size: 13px; color: Tema.texto; }
+        }
+      }
+      if !Tema.omarchy: HorizontalLayout {
         spacing: 14px; height: 60px;
         VerticalLayout { alignment: center; Image { width: 48px; height: 48px; source: Datos.cara; image-rendering: pixelated; } }
         VerticalLayout {
           horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
-          Letra { text: Datos.plan; font-family: "Segoe UI Variable Display"; font-size: 18px; font-weight: 600; overflow: elide; }
+          Letra { text: Datos.plan; font-family: Tema.titulares; font-size: 18px; font-weight: 600; overflow: elide; }
           Pista { text: Datos.haciendo; wrap: no-wrap; overflow: elide; }
         }
         if root.pestana == 1 && Datos.cupos.length > 0: Rectangle {
@@ -202,7 +241,8 @@ export component Panel inherits Window {
 
         // ==================== Ahora ====================
         if root.pestana == 0 && Datos.cupos.length == 0: Tarjeta { dentro: root.dentro; Pista { text: Datos.t("noLimits"); } }
-        if root.pestana == 0 && Datos.cupos.length > 0: HorizontalLayout { spacing: 12px; for c in Datos.cupos: Tarjeta-cupo { c: c; width: Datos.cupos.length == 1 ? 384px : 186px; } }
+        if root.pestana == 0 && Datos.cupos.length > 0 && Tema.omarchy: Tarjeta { dentro: root.dentro; hueco: 16px; for c in Datos.cupos: Cupo-en-linea { c: c; } }
+        if root.pestana == 0 && Datos.cupos.length > 0 && !Tema.omarchy: HorizontalLayout { spacing: 12px; for c in Datos.cupos: Tarjeta-cupo { c: c; width: Datos.cupos.length == 1 ? 384px : 186px; } }
         if root.pestana == 0 && Datos.nota != "": Pista { text: Datos.nota; font-size: 11px; }
         if root.pestana == 0 && Datos.problema != "": Pista { text: Datos.problema; font-size: 11px; color: Tema.ojo; }
         if root.pestana == 0: Tarjeta {
@@ -211,11 +251,11 @@ export component Panel inherits Window {
           if !Datos.hay-sesion: Pista { text: Datos.t("noSession"); }
           if Datos.hay-sesion: HorizontalLayout {
             spacing: 8px;
-            VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Datos.viva ? Tema.enfasis : Tema.carril; } }
+            VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: Tema.redondo(4px); background: Datos.viva ? (Tema.omarchy ? Tema.bien : Tema.enfasis) : Tema.carril; } }
             Letra { text: Datos.sesion; font-weight: 600; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
           }
           if Datos.hay-sesion: Pista { text: Datos.sesion-pie; font-size: 11px; wrap: no-wrap; overflow: elide; }
-          if Datos.hay-sesion: Lleno { valor: Datos.contexto; tinta: Datos.contexto >= 0.8 ? Tema.mal : Tema.enfasis; }
+          if Datos.hay-sesion: Lleno { valor: Datos.contexto; tinta: Datos.contexto >= 0.8 ? Tema.mal : Tono.dato; }
           if Datos.hay-sesion: HorizontalLayout { spacing: 8px; padding-top: 4px; for d in Datos.sesion-datos: Numero { d: d; height: 38px; } }
         }
         if root.pestana == 0 && (Datos.correo != "" || Datos.hasta != ""): VerticalLayout {
@@ -234,7 +274,7 @@ export component Panel inherits Window {
           Titulo { text: Datos.hoy; }
           if Datos.tramos.length > 0: linea := Rectangle {
             height: 34px;
-            Rectangle { y: 0; height: 16px; border-radius: 3px; background: Tema.linea; }
+            Rectangle { y: 0; height: 16px; border-radius: Tema.redondo(3px); background: Tema.linea; }
             for s in Datos.tramos: Rectangle {
               x: linea.width * s.x; y: 0; width: max(2px, linea.width * s.ancho); height: 16px; background: s.tinta;
               Pasar { pista: s.pista; }
@@ -246,7 +286,7 @@ export component Panel inherits Window {
             height: ceil(Datos.claves.length / 2) * 18px;
             for c[i] in Datos.claves: HorizontalLayout {
               x: mod(i, 2) * claves.width / 2; y: floor(i / 2) * 18px; width: claves.width / 2; height: 18px; spacing: 6px;
-              VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 2px; background: c.tinta; } }
+              VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: Tema.redondo(2px); background: c.tinta; } }
               Pista { text: c.texto; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
             }
           }
@@ -266,8 +306,8 @@ export component Panel inherits Window {
             for b[i] in Datos.barras: Rectangle {
               x: i * (barras.cada + 3px); width: barras.cada;
               if b.hay: Rectangle {
-                y: parent.height - self.height; height: max(2px, parent.height * b.alto); border-radius: 2px;
-                background: Tema.enfasis.with-alpha(b.vacia ? 0.2 : i == Datos.barras.length - 1 ? 1 : 0.55);
+                y: parent.height - self.height; height: max(2px, parent.height * b.alto); border-radius: Tema.redondo(2px);
+                background: Tono.dato.with-alpha(b.vacia ? 0.2 : i == Datos.barras.length - 1 ? 1 : 0.55);
               }
               Pasar { pista: b.pista; }
             }
@@ -288,8 +328,8 @@ export component Panel inherits Window {
             property <length> cada: floor((self.width - (Datos.columnas - 1) * 3px) / Datos.columnas / 1px) * 1px;
             height: 7 * self.cada + 18px;
             for d in Datos.calendario: Rectangle {
-              x: d.columna * (dias.cada + 3px); y: d.fila * (dias.cada + 3px); width: dias.cada; height: dias.cada; border-radius: 2px;
-              background: d.nivel == 0 ? Tema.linea : Tema.enfasis.with-alpha(d.nivel == 1 ? 0.3 : d.nivel == 2 ? 0.55 : d.nivel == 3 ? 0.8 : 1);
+              x: d.columna * (dias.cada + 3px); y: d.fila * (dias.cada + 3px); width: dias.cada; height: dias.cada; border-radius: Tema.redondo(2px);
+              background: d.nivel == 0 ? Tema.linea : Tono.dato.with-alpha(d.nivel == 1 ? 0.3 : d.nivel == 2 ? 0.55 : d.nivel == 3 ? 0.8 : 1);
               border-width: d.hoy ? 1px : 0px; border-color: Tema.texto;
               Pasar { pista: d.pista; }
             }
@@ -297,8 +337,8 @@ export component Panel inherits Window {
           logros := Rectangle {
             height: ceil(Datos.logros.length / 2) * 32px - 6px;
             for l[i] in Datos.logros: Rectangle {
-              x: mod(i, 2) * (logros.width / 2 + 3px); y: floor(i / 2) * 32px; width: logros.width / 2 - 3px; height: 26px; border-radius: 6px;
-              background: l.conseguido ? Tema.enfasis.with-alpha(0.22) : transparent;
+              x: mod(i, 2) * (logros.width / 2 + 3px); y: floor(i / 2) * 32px; width: logros.width / 2 - 3px; height: 26px; border-radius: Tema.redondo(6px);
+              background: l.conseguido ? Tono.dato.with-alpha(0.22) : transparent;
               border-width: l.conseguido ? 0px : 1px; border-color: Tema.linea-boton;
               Letra { width: parent.width - 12px; text: l.texto; font-size: 11px; font-weight: l.conseguido ? 600 : 400; color: l.conseguido ? Tema.texto : Tema.tenue; horizontal-alignment: center; overflow: elide; }
               Pasar { pista: l.pista; }
@@ -308,16 +348,16 @@ export component Panel inherits Window {
       }
     }
     if vista.content-height > vista.height: Rectangle {
-      x: root.width - 7px; width: 4px; border-radius: 2px; background: Tema.carril;
+      x: root.width - 7px; width: Tema.omarchy ? 3px : 4px; border-radius: Tema.redondo(2px); background: Tema.carril;
       height: max(24px, vista.height * vista.height / vista.content-height);
       y: vista.y - vista.content-y / (vista.content-height - vista.height) * (vista.height - self.height);
     }
     pie := Rectangle {
-      x: 0; y: root.height - self.height; width: 100%; height: 52px; background: Tema.fondo;
-      Rectangle { y: 0; height: 1px; background: Tema.linea; }
+      x: 0; y: root.height - self.height; width: 100%; height: Tema.omarchy ? 44px : 52px; background: Tema.fondo;
+      Rectangle { x: Tema.omarchy ? 18px : 0px; width: parent.width - 2 * self.x; y: 0; height: 1px; background: Tema.linea; }
       HorizontalLayout {
         padding-left: 18px; padding-right: 8px; padding-top: 5px; padding-bottom: 4px;
-        Pista { text: Datos.version; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
+        Pista { text: Tema.omarchy ? Datos.version-corta : Datos.version; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
         Enlace { rotulo: Datos.t("openUsage"); pulsar => { Datos.en-la-web(); } }
       }
     }
@@ -325,8 +365,9 @@ export component Panel inherits Window {
       width: min(rotulo.preferred-width + 18px, 300px); height: rotulo.preferred-height + 12px;
       x: clamp(Globo.x - self.width / 2, 8px, root.width - self.width - 8px);
       y: Globo.y - self.height - 6px < 4px ? Globo.y + 24px : Globo.y - self.height - 6px;
-      border-radius: 6px; background: Tema.boton; border-width: 1px; border-color: Tema.linea-boton;
+      border-radius: Tema.redondo(6px); background: Tema.omarchy ? Tema.fondo : Tema.boton; border-width: 1px; border-color: Tema.omarchy ? Tema.acento : Tema.linea-boton;
       rotulo := Letra { x: 9px; y: 6px; width: parent.width - 18px; text: Globo.texto; font-size: 11px; wrap: word-wrap; }
     }
   }
+  Contorno { }
 }

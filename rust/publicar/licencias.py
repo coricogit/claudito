@@ -4,6 +4,8 @@ import glob, json, os, re, subprocess
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
 DIANA = "x86_64-pc-windows-gnullvm"
+# Las que llevan la letra JetBrains Mono, para cuando la barra está en Omarchy.
+CON_LETRA = ("corico-mouse", "corico-rgb", "mini-pantalla", "corico-buds", "claudito")
 SUYAS = re.compile(r"^(licen[cs]e|copying|notice|copyright|unlicense)", re.I)
 
 
@@ -26,6 +28,10 @@ def hacer(paquete, nombre, salida, slint="con su licencia gratuita (Royalty-free
             with open(a, encoding="utf-8", errors="replace") as f:
                 t = f.read().strip()
             textos.setdefault(re.sub(r"\s+", " ", t), (t, []))[1].append(f"{p['name']} {p['version']}")
+    if paquete in CON_LETRA:
+        lista.append("JetBrains Mono · OFL-1.1 · https://github.com/JetBrains/JetBrainsMono")
+        with open(os.path.join(RAIZ, "marco", "ui", "fuentes", "OFL.txt"), encoding="utf-8") as f:
+            textos["OFL"] = (f.read().strip(), ["JetBrains Mono"])
     raya = "\n\n" + "=" * 80 + "\n"
     with open(salida, "w", encoding="utf-8-sig", newline="\r\n") as f:
         f.write(nombre + " lleva dentro estas bibliotecas. La ventana está hecha con Slint (https://slint.dev), " + slint + ".\n\n" + "\n".join(lista))
