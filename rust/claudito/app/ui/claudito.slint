@@ -1,0 +1,194 @@
+// Claudito en el escritorio: él, las otras sesiones y sus subagentes a la izquierda, y su bocadillo (o el rótulo clásico). La ventana sobra por todos los lados:
+// `centro` y `suelo` dicen dónde está él, y no se mueve cuando los demás van y vienen.
+export struct Vecino { dibujo: image, proyecto: string, espera: bool }
+
+component Letrero-mas inherits Rectangle {
+  in property <int> n;
+  width: cuantos.preferred-width + 10px; height: 18px; border-radius: 9px; background: #000000A0;
+  cuantos := Text { text: "+" + root.n; color: white; font-size: 12px; font-weight: 700; }
+}
+
+// Permitir y Denegar. La terminal también pregunta, y vale lo que se conteste antes.
+component Respuestas inherits HorizontalLayout {
+  in property <bool> oscuro;
+  in property <bool> listo;
+  in property <string> si;
+  in property <string> no;
+  callback responder(bool);
+  spacing: 6px; padding-top: 4px;
+  for permite in [true, false]: Rectangle {
+    height: 24px; horizontal-stretch: 1; preferred-width: 1px;
+    border-radius: root.oscuro ? 5px : 0px;
+    border-width: root.oscuro ? 0px : 2px; border-color: #1A1A1A;
+    opacity: root.listo ? 1 : 0.5;
+    background: permite ? (toque.has-hover ? #3E8E4F : #2F7A40) : root.oscuro ? (toque.has-hover ? #5A5A5A : #444444) : toque.has-hover ? #D8D2CA : #E9E4DC;
+    accessible-role: button;
+    accessible-label: permite ? root.si : root.no;
+    accessible-action-default => { root.responder(permite); }
+    Text { text: permite ? root.si : root.no; color: permite || root.oscuro ? white : #1A1A1A; font-size: 11px; font-weight: 700; }
+    toque := TouchArea { mouse-cursor: pointer; clicked => { root.responder(permite); } }
+  }
+}
+
+export component Muneco inherits Window {
+  title: "Claudito";
+  no-frame: true;
+  background: transparent;
+  default-font-family: "Segoe UI";
+
+  // Dónde está él, y cuánto mide un punto suyo, uno de otra sesión y uno de un subagente.
+  in property <length> centro;
+  in property <length> suelo;
+  in property <length> p: 3px;
+  in property <length> pc: 2px;
+  in property <length> pm: 2px;
+  in property <image> dibujo;
+  in property <float> aumento: 1;
+  in property <[Vecino]> otras;
+  in property <int> mas-otras;
+  in property <[image]> agentes;
+  in property <int> mas-agentes;
+  // Lo que dice.
+  in property <bool> bocadillo: true;
+  in property <bool> con-letrero;
+  in property <string> frase;
+  in property <string> debajo;
+  in property <string> pide;
+  in property <bool> contestar;
+  in property <bool> listo;
+  in property <bool> resumen;
+  in property <string> si;
+  in property <string> no;
+
+  callback responder(bool);
+  callback otra(int);
+  callback apretar();
+  callback mover();
+  callback soltar();
+  callback derecho();
+  callback medidas();
+  callback encima-cambia(bool);
+
+  out property <length> hueco: max(60 * p, 240px);
+  out property <length> por-otra: 44 * pc;
+  out property <length> por-agente: 32 * pm;
+  out property <length> ancho-otras: otras.length * por-otra + (mas-otras > 0 ? 28px : 0px);
+  out property <length> ancho-agentes: agentes.length * por-agente + (mas-agentes > 0 ? 28px : 0px);
+  out property <length> a-la-izquierda: ancho-otras + ancho-agentes;
+  out property <length> techo: suelo - 50 * p;
+  property <length> borde: centro - hueco / 2 - a-la-izquierda;
+  // El bocadillo o el rótulo, para recortar la ventana.
+  out property <length> letrero-x: bocadillo ? globo.x : rotulo.x;
+  out property <length> letrero-y: bocadillo ? globo.y : rotulo.y;
+  out property <length> letrero-ancho: bocadillo ? globo.width : rotulo.width;
+  out property <length> letrero-alto: bocadillo ? globo.height + 9px : rotulo.height;
+  out property <bool> hay-letrero: con-letrero && frase != "";
+  property <length> suma: a-la-izquierda + letrero-ancho * 3 + letrero-alto * 7 + (hay-letrero ? 1px : 0px);
+  changed suma => { root.medidas(); }
+
+  // ---------- Las otras sesiones ----------
+  for o[i] in root.otras: Rectangle {
+    x: root.borde + i * root.por-otra - 8 * root.pc; y: root.suelo - 50 * root.pc;
+    width: 60 * root.pc; height: 50 * root.pc + 16px;
+    Image { x: 0; y: 0; width: 60 * root.pc; height: 50 * root.pc; source: o.dibujo; image-rendering: pixelated; }
+    Rectangle {
+      y: 50 * root.pc - 2px; width: min(root.por-otra + 4px, nombre.preferred-width + 12px); height: 16px; border-radius: 4px;
+      background: o.espera ? #E67700 : #000000A0;
+      nombre := Text { width: parent.width - 8px; text: o.proyecto; color: white; font-size: 10px; font-weight: o.espera ? 700 : 400; horizontal-alignment: center; overflow: elide; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.otra(i); } }
+  }
+  if root.mas-otras > 0: Letrero-mas { x: root.borde + root.otras.length * root.por-otra; y: root.suelo - 22px; n: root.mas-otras; }
+
+  // ---------- Él ----------
+  Image {
+    width: 60 * root.p * root.aumento; height: 50 * root.p * root.aumento;
+    x: root.centro - self.width / 2; y: root.techo + 25 * root.p - self.height / 2;
+    source: root.dibujo; image-rendering: pixelated;
+    accessible-role: image; accessible-label: "Claudito: " + root.frase;
+  }
+
+  // ---------- Sus subagentes: el primero, justo detrás de él ----------
+  for d[i] in root.agentes: Image {
+    property <bool> aqui;
+    init => { self.aqui = true; }
+    x: root.centro - 18 * root.p - (i + 1) * root.por-agente - 16 * root.pm; y: root.suelo - 50 * root.pm;
+    width: 60 * root.pm; height: 50 * root.pm;
+    source: d; image-rendering: pixelated;
+    opacity: self.aqui ? 1 : 0;
+    animate opacity { duration: 400ms; }
+  }
+  if root.mas-agentes > 0: Letrero-mas { x: root.borde + root.ancho-otras; y: root.suelo - 22px; n: root.mas-agentes; }
+
+  toque := TouchArea {
+    x: root.centro - root.hueco / 2; width: root.hueco;
+    mouse-cursor: pointer;
+    pointer-event(e) => {
+      if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.apretar(); }
+      if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.soltar(); }
+      if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { root.derecho(); }
+    }
+    moved => { if (self.pressed) { root.mover(); } }
+    changed has-hover => { root.encima-cambia(self.has-hover); }
+  }
+
+  // ---------- El bocadillo, o el cartel de madera con el resumen ----------
+  globo := Rectangle {
+    visible: root.bocadillo && root.hay-letrero;
+    property <length> b: 3px;
+    property <color> fondo: root.resumen ? #4A3424 : #FFFDF8;
+    property <color> tinta: root.resumen ? #24170E : #1A1A1A;
+    property <length> tope: root.hueco - 8px;
+    width: root.contestar ? tope : min(tope, max(max(frase-g.preferred-width, debajo-g.preferred-width), root.pide != "" ? pide-medida.preferred-width + 14px : 0px) + 22px);
+    height: dentro-g.preferred-height;
+    x: root.centro - self.width / 2;
+    y: root.techo - self.height - 7px;
+    pide-medida := Text { visible: false; text: root.contestar ? "" : root.pide; font-family: "Consolas"; font-size: 11px; }
+    Rectangle { x: globo.b; width: parent.width - 2 * globo.b; background: globo.tinta; }
+    Rectangle { y: globo.b; height: parent.height - 2 * globo.b; background: globo.tinta; }
+    Rectangle { x: globo.b; y: globo.b; width: parent.width - 2 * globo.b; height: parent.height - 2 * globo.b; background: globo.fondo; }
+    if !root.resumen: Rectangle {
+      x: globo.width / 2 - 6px; y: globo.height - globo.b; width: 12px; height: 9px;
+      Rectangle { x: 3px; y: 0; width: 6px; height: 6px; background: globo.fondo; }
+      Rectangle { x: 0; y: 3px; width: 3px; height: 3px; background: globo.tinta; }
+      Rectangle { x: 9px; y: 3px; width: 3px; height: 3px; background: globo.tinta; }
+      Rectangle { x: 3px; y: 6px; width: 6px; height: 3px; background: globo.tinta; }
+    }
+    if root.resumen: Rectangle { x: 5px; y: 5px; width: parent.width - 10px; height: parent.height - 10px; border-width: 1px; border-color: #7A5233; }
+    dentro-g := VerticalLayout {
+      width: 100%;
+      padding-left: 10px; padding-right: 10px; padding-top: 7px; padding-bottom: 7px; spacing: 3px;
+      frase-g := Text { text: root.frase; color: root.resumen ? #FFE8C2 : #1A1A1A; font-size: 12px; font-weight: 700; horizontal-alignment: center; overflow: elide; }
+      if root.pide != "" && !root.resumen: Rectangle {
+        background: #1E1B19;
+        VerticalLayout {
+          padding: 4px; padding-left: 6px; padding-right: 6px;
+          // Lo que se aprueba se ve entero, nunca recortado.
+          Text { text: root.pide; color: #F2D58E; font-family: "Consolas"; font-size: 11px; wrap: root.contestar ? char-wrap : no-wrap; horizontal-alignment: root.contestar ? left : center; }
+        }
+      }
+      if root.contestar: Respuestas { listo: root.listo; si: root.si; no: root.no; responder(x) => { root.responder(x); } }
+      debajo-g := Text { visible: root.debajo != ""; height: root.debajo != "" ? self.preferred-height : 0px; text: root.debajo; color: root.resumen ? #FFE8C2 : #6E655D; font-size: 11px; horizontal-alignment: center; overflow: elide; }
+    }
+  }
+
+  // ---------- El rótulo clásico, debajo ----------
+  rotulo := Rectangle {
+    visible: !root.bocadillo && root.hay-letrero;
+    x: root.centro - self.width / 2;
+    y: root.suelo + 2px;
+    width: root.contestar ? root.hueco : min(root.hueco, max(max(frase-r.preferred-width, debajo-r.preferred-width), pide-r.preferred-width) + 28px);
+    height: dentro-r.preferred-height;
+    border-radius: root.contestar ? 8px : min(self.height / 2, 14px);
+    background: #000000A0;
+    pide-r := Text { visible: false; text: root.contestar ? "" : root.pide; font-family: "Consolas"; font-size: 11px; }
+    dentro-r := VerticalLayout {
+      width: 100%;
+      padding-left: 12px; padding-right: 12px; padding-top: 4px; padding-bottom: root.contestar ? 8px : 4px;
+      frase-r := Text { text: root.frase; color: white; font-size: 13px; font-weight: 700; horizontal-alignment: center; overflow: elide; }
+      debajo-r := Text { visible: root.debajo != ""; height: root.debajo != "" ? self.preferred-height : 0px; text: root.debajo; color: #FFFFFFBF; font-size: 11px; horizontal-alignment: center; overflow: elide; }
+      if root.pide != "": Text { text: root.pide; color: #F2D58E; font-family: "Consolas"; font-size: 11px; wrap: root.contestar ? char-wrap : no-wrap; horizontal-alignment: root.contestar ? left : center; }
+      if root.contestar: Respuestas { oscuro: true; listo: root.listo; si: root.si; no: root.no; responder(x) => { root.responder(x); } }
+    }
+  }
+}
