@@ -1,0 +1,269 @@
+// Los colores y las piezas sueltas. Los colores los pone el programa, según el modo y el énfasis de Windows.
+export global Tema {
+  in property <bool> claro;
+  in property <bool> movimiento: true;
+  in property <color> enfasis: #73B4E7;
+  in property <color> sobre-enfasis: #000;
+  out property <color> fondo: claro ? #F3F3F3 : #202020;
+  out property <color> tarjeta: claro ? #FFFFFF : #2B2B2B;
+  out property <color> linea: claro ? #E5E5E5 : #3A3A3A;
+  out property <color> borde: claro ? #CFCFCF : #454545;
+  out property <color> boton: claro ? #FBFBFB : #333333;
+  out property <color> linea-boton: claro ? #D6D6D6 : #454545;
+  out property <color> encima: claro ? #0000000F : #FFFFFF14;
+  out property <color> carril: claro ? #9A9A9A : #6E6E6E;
+  out property <color> texto: claro ? #1B1B1B : #FFFFFF;
+  out property <color> tenue: claro ? #5C5C5C : #ABABAB;
+  out property <color> bien: claro ? #0F7B0F : #6CCB5F;
+  out property <color> fondo-bien: claro ? #DFF6DD : #393D1B;
+  out property <color> ojo: claro ? #9D5D00 : #FCE100;
+  out property <color> fondo-ojo: claro ? #FFF4CE : #433519;
+  out property <color> mal: claro ? #C42B1C : #FF99A4;
+  out property <color> fondo-mal: claro ? #FDE7E9 : #442726;
+}
+
+export component Letra inherits Text {
+  color: Tema.texto;
+  font-size: 13px;
+  vertical-alignment: center;
+}
+export component Pista inherits Text {
+  color: Tema.tenue;
+  font-size: 12px;
+  wrap: word-wrap;
+}
+
+// Una tarjeta. Al abrir la ventana suben a su sitio una detrás de otra.
+export component Tarjeta inherits Rectangle {
+  in property <bool> dentro: true;
+  in property <int> orden;
+  in property <length> aire: 16px;
+  in property <length> aire-alto: 14px;
+  in property <length> hueco: 0px;
+  in property <length> alto-minimo: 0px;
+  property <float> paso: dentro ? 1 : 0;
+  animate paso {
+    duration: !Tema.movimiento || !root.dentro ? 0ms : 450ms;
+    delay: !Tema.movimiento || !root.dentro ? 0ms : root.orden * 60ms;
+    easing: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+  min-height: max(caja.min-height, alto-minimo);
+  vertical-stretch: 0;
+  Rectangle {
+    y: (1 - root.paso) * 16px;
+    height: 100%;
+    opacity: root.paso;
+    background: Tema.tarjeta;
+    border-radius: 8px;
+    caja := VerticalLayout {
+      padding-left: root.aire; padding-right: root.aire;
+      padding-top: root.aire-alto; padding-bottom: root.aire-alto;
+      spacing: root.hueco;
+      @children
+    }
+  }
+}
+
+// Un botón. `puesto` lo llena con el énfasis; `marcado` solo le pone el borde.
+export component Boton inherits Rectangle {
+  in property <string> texto;
+  in property <string> nombre: texto;
+  in property <bool> puesto;
+  in property <bool> marcado;
+  in property <bool> apagado;                 // el texto, tenue
+  in property <bool> liso;                    // sin fondo ni borde
+  in property <bool> activo: true;
+  in property <length> letra: 13px;
+  in property <length> aire: 12px;
+  in property <int> peso: puesto ? 600 : 400;
+  callback pulsar();
+  callback pulsar-derecho();
+  min-width: rotulo.preferred-width + 2 * aire;
+  min-height: 32px;
+  border-radius: 6px;
+  background: puesto ? Tema.enfasis : liso ? transparent : Tema.boton;
+  border-width: marcado && !puesto ? 2px : liso ? 0px : 1px;
+  border-color: puesto || marcado ? Tema.enfasis : Tema.linea-boton;
+  opacity: activo ? 1 : 0.4;
+  accessible-role: button;
+  accessible-label: nombre;
+  accessible-enabled: activo;
+  accessible-action-default => { if (root.activo) { root.pulsar(); } }
+  Rectangle { border-radius: 6px; background: toque.has-hover || foco.has-focus ? Tema.encima : transparent; }
+  if foco.has-focus: Rectangle { border-radius: 6px; border-width: 2px; border-color: Tema.texto; }
+  rotulo := Letra {
+    x: 0; width: 100%;
+    horizontal-alignment: center;
+    overflow: elide;
+    text: root.texto;
+    font-size: root.letra;
+    font-weight: root.peso;
+    color: root.puesto ? Tema.sobre-enfasis : root.apagado ? Tema.tenue : Tema.texto;
+  }
+  foco := FocusScope {
+    enabled: root.activo;
+    focus-on-click: false;
+    key-pressed(e) => {
+      if (e.text == Key.Return || e.text == Key.Space) { root.pulsar(); return accept; }
+      return reject;
+    }
+  }
+  toque := TouchArea {
+    enabled: root.activo;
+    mouse-cursor: pointer;
+    clicked => { root.pulsar(); }
+    pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { root.pulsar-derecho(); } }
+  }
+}
+
+// El dibujo de un interruptor de Windows 11.
+component Perilla inherits Rectangle {
+  in property <bool> puesto;
+  in property <bool> encima;
+  in property <bool> con-foco;
+  width: 40px; height: 20px; border-radius: 10px;
+  background: puesto ? Tema.enfasis : transparent;
+  border-width: puesto ? 0px : 1px;
+  border-color: Tema.tenue;
+  Rectangle {
+    width: root.encima ? 12px : 10px; height: self.width; border-radius: self.width / 2;
+    x: root.puesto ? parent.width - self.width - 4px : 4px;
+    background: root.puesto ? Tema.sobre-enfasis : Tema.tenue;
+    animate x { duration: Tema.movimiento ? 150ms : 0ms; easing: ease-out; }
+  }
+  if root.con-foco: Rectangle { border-radius: 10px; border-width: 2px; border-color: Tema.texto; }
+}
+
+component Teclas inherits FocusScope {
+  callback pulsar();
+  focus-on-click: false;
+  key-pressed(e) => {
+    if (e.text == Key.Return || e.text == Key.Space) { root.pulsar(); return accept; }
+    return reject;
+  }
+}
+
+// Solo la perilla.
+export component Palanca inherits Rectangle {
+  in property <string> nombre;
+  in property <bool> puesto;
+  callback cambiar();
+  width: 40px; height: 32px;
+  accessible-role: switch;
+  accessible-label: nombre;
+  accessible-checkable: true;
+  accessible-checked: puesto;
+  accessible-action-default => { root.cambiar(); }
+  Perilla { puesto: root.puesto; encima: toque.has-hover; con-foco: foco.has-focus; }
+  foco := Teclas { pulsar => { root.cambiar(); } }
+  toque := TouchArea { mouse-cursor: pointer; clicked => { root.cambiar(); } }
+}
+
+// Con su texto a la izquierda. Lo que lleve dentro va delante del texto.
+export component Interruptor inherits Rectangle {
+  in property <string> titulo;
+  in property <string> pista;
+  in property <bool> puesto;
+  in property <bool> activo: true;
+  in property <length> alto-minimo: 56px;
+  callback cambiar();
+  min-height: max(alto-minimo, fila.min-height);
+  accessible-role: switch;
+  accessible-label: titulo;
+  accessible-checkable: true;
+  accessible-checked: puesto;
+  accessible-enabled: activo;
+  accessible-action-default => { if (root.activo) { root.cambiar(); } }
+  fila := HorizontalLayout {
+    spacing: 12px;
+    opacity: root.activo ? 1 : 0.5;
+    @children
+    VerticalLayout {
+      alignment: center;
+      padding-top: root.pista != "" ? 10px : 4px; padding-bottom: self.padding-top; spacing: 2px;
+      horizontal-stretch: 1;
+      Letra { text: root.titulo; font-weight: 500; wrap: word-wrap; }
+      if root.pista != "": Pista { text: root.pista; }
+    }
+    VerticalLayout {
+      alignment: center;
+      Perilla { puesto: root.puesto; encima: toque.has-hover; con-foco: foco.has-focus; }
+    }
+  }
+  foco := Teclas { enabled: root.activo; pulsar => { root.cambiar(); } }
+  toque := TouchArea { enabled: root.activo; mouse-cursor: pointer; clicked => { root.cambiar(); } }
+}
+
+// Un deslizador fino, de valores enteros. Clic derecho: el valor de fábrica.
+export component Deslizador inherits Rectangle {
+  in property <string> nombre;
+  in property <int> minimo;
+  in property <int> maximo;
+  in property <int> fabrica;
+  in property <int> valor;
+  callback mover(int);
+  height: 24px;
+  accessible-role: slider;
+  accessible-label: nombre;
+  accessible-value: valor;
+  accessible-value-minimum: minimo;
+  accessible-value-maximum: maximo;
+  accessible-value-step: 1;
+  accessible-action-increment => { root.ir(root.valor + 1); }
+  accessible-action-decrement => { root.ir(root.valor - 1); }
+  property <length> largo: root.width - 20px;
+  property <length> sitio: largo * (valor - minimo) / (maximo - minimo);
+  function ir(v: int) {
+    if (clamp(v, minimo, maximo) != valor) { mover(clamp(v, minimo, maximo)); }
+  }
+  Rectangle { x: 10px; width: root.largo; height: 4px; border-radius: 2px; background: Tema.carril; }
+  Rectangle { x: 10px; width: root.sitio; height: 4px; border-radius: 2px; background: Tema.enfasis; }
+  Rectangle {
+    x: root.sitio; width: 20px; height: 20px; border-radius: 10px;
+    background: Tema.tarjeta; border-width: foco.has-focus ? 2px : 1px; border-color: foco.has-focus ? Tema.texto : Tema.borde;
+    Rectangle { width: toque.pressed ? 10px : toque.has-hover ? 14px : 12px; height: self.width; border-radius: self.width / 2; background: Tema.enfasis; }
+  }
+  foco := FocusScope {
+    focus-on-click: false;
+    key-pressed(e) => {
+      if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.ir(root.valor - 1); return accept; }
+      if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.ir(root.valor + 1); return accept; }
+      if (e.text == Key.Home) { root.ir(root.minimo); return accept; }
+      if (e.text == Key.End) { root.ir(root.maximo); return accept; }
+      return reject;
+    }
+  }
+  toque := TouchArea {
+    mouse-cursor: pointer;
+    function seguir() { root.ir(root.minimo + round((self.mouse-x - 10px) / root.largo * (root.maximo - root.minimo))); }
+    pointer-event(e) => {
+      if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { root.ir(root.fabrica); }
+      if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.seguir(); }
+    }
+    moved => { if (self.pressed) { self.seguir(); } }
+  }
+}
+
+export component Enlace inherits Boton {
+  in property <string> rotulo;
+  in property <color> tinta: Tema.enfasis;
+  nombre: rotulo;
+  liso: true;
+  min-width: letra-enlace.preferred-width + 24px;
+  letra-enlace := Letra { text: root.rotulo; color: root.tinta; font-weight: 600; }
+}
+
+export component Aviso inherits Rectangle {
+  in property <string> texto;
+  in property <color> tinta;
+  in property <string> dibujo;
+  border-radius: 6px;
+  HorizontalLayout {
+    padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 10px;
+    VerticalLayout {
+      alignment: start; padding-top: 1px;
+      Path { width: 16px; height: 16px; viewbox-width: 24; viewbox-height: 24; commands: root.dibujo; stroke: root.tinta; stroke-width: 1.4px; }
+    }
+    Pista { text: root.texto; color: root.tinta; horizontal-stretch: 1; }
+  }
+}

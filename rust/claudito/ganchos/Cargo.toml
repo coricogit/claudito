@@ -1,0 +1,13 @@
+[package]
+name = "claudito-ganchos"
+version = "2.0.0"
+edition.workspace = true
+publish.workspace = true
+license = "MIT"
+
+[[bin]]
+name = "claudito-cc"
+path = "src/main.rs"
+
+[dependencies]
+claudito-nucleo.workspace = true

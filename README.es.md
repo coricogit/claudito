@@ -63,36 +63,23 @@ Windows a la nueva y conserva tus ajustes. Después:
 
 ### Desde el código fuente
 
-Necesitas [Python 3.9+](https://www.python.org/downloads/windows/) (marca
-**Add python.exe to PATH**).
+Desde la versión 2.0 Claudito está escrito en Rust; el código está en
+[`rust`](rust). Necesitas Rust (`stable-x86_64-pc-windows-gnullvm`), LLVM-MinGW
+(`winget install MartinStorsjo.LLVM-MinGW.UCRT`) y Git Bash:
 
-```powershell
-git clone https://github.com/coricogit/claudito.git $HOME\src\claudito
-py $HOME\src\claudito\windows\install.py
+```sh
+cd rust
+./c.sh build --release -p claudito -p claudito-ganchos
 ```
 
-También puedes hacer doble clic en `windows\instalar.bat`, que hace lo mismo y
-guarda el resultado en `windows\install.log`.
+Pon `Claudito.exe` y `claudito-cc.exe` (de
+`target/x86_64-pc-windows-gnullvm/release`) en una carpeta propia y ejecuta ahí
+`claudito-cc.exe --install --autostart on`. Añade los hooks y la línea de estado
+a `%USERPROFILE%\.claude\settings.json` (respeta el resto de tus ajustes y
+hooks, no toca una línea de estado que ya tengas y guarda una copia en
+`settings.json.claudito-backup`). `claudito-cc.exe --uninstall` los quita.
 
-El instalador:
-
-- instala PySide6 para ese Python si falta
-- añade `windows\claudito_hook.py` como hook asíncrono de Claude Code y
-  `windows\claudito_statusline.py` como línea de estado en
-  `%USERPROFILE%\.claude\settings.json` (respeta el resto de tus ajustes y
-  hooks, no toca una línea de estado que ya tengas y guarda una copia en
-  `settings.json.claudito-backup`)
-- hace que Claudito arranque al iniciar sesión (`--no-autostart` para evitarlo)
-- lo abre (`--no-start` para no abrirlo)
-
-Las sesiones nuevas de Claude Code cogen los hooks solas. En una sesión de
-terminal que ya estaba abierta, ejecuta `/hooks` una vez; en la aplicación de
-escritorio, abre una sesión nueva.
-
-Para actualizar: `git pull` y vuelve a ejecutar `install.py` (las rutas de los
-hooks quedan guardadas en `settings.json`, así que no muevas la carpeta o
-reinstala si la mueves). Para quitarlo todo:
-`py windows\install.py --uninstall`.
+La versión 1, en Python, sigue en [`windows`](windows).
 
 ## Uso
 
@@ -190,7 +177,7 @@ si la semana va 10 puntos por encima de un ritmo parejo (pasado el 25 %).
 terminal pregunta igual y cuenta la primera respuesta. Los comandos demasiado
 largos para verse enteros, los que esconden caracteres y las ediciones de
 archivos solo se responden en la terminal, y no hay «permitir siempre». Añade
-un hook más a Claude Code, `windows\claudito_answer.py` en
+un hook más a Claude Code, `claudito-cc.exe claudito-answer` en
 `PermissionRequest`, que espera el botón hasta 10 minutos; si respondes en la
 terminal, o Claudito no está abierto, termina sin decidir nada. Vale para las
 sesiones que empiecen después de activarlo.
@@ -211,8 +198,6 @@ presentación ocupa su pantalla.
 Si no ves el icono, está bajo la flecha **^** de la barra de tareas.
 Arrástralo a la barra o actívalo en *Configuración > Personalización > Barra
 de tareas > Otros iconos de la bandeja del sistema*.
-
-`windows\reiniciar.bat` cierra Claudito y lo vuelve a abrir.
 
 ## Panel de uso
 
@@ -262,66 +247,42 @@ conversación.
 
 ## Cómo funciona
 
-El hook, la línea de estado y los datos de uso de Claude Code son scripts de
-Python escritos para Linux, los mismos que en [Claudito para KDE Plasma](https://github.com/coricogit/claudito-plasma);
-Windows los ejecuta a través de `windows\compat.py`. El pixel art también viene
-de los widgets de Plasma, guardado en `windows\qml\buddy` y `windows\qml\usage`:
+| Carpeta | Qué es |
+|---|---|
+| [`rust/claudito/nucleo`](rust/claudito/nucleo) | Lo que hace Claude Code, los límites del plan, el uso, las estaciones, la gravedad y los permisos |
+| [`rust/claudito/ganchos`](rust/claudito/ganchos) | `claudito-cc.exe`: el hook, la línea de estado y la respuesta a los permisos que ejecuta Claude Code |
+| [`rust/claudito/app`](rust/claudito/app) | `Claudito.exe`: el muñeco, el panel de uso, el icono de la bandeja y las actualizaciones |
+| [`rust/comun`](rust/comun), [`rust/marco`](rust/marco) | El tema de Windows, la bandeja, el registro, las actualizaciones firmadas y el marco del panel |
+| [`windows`](windows), [`installer`](installer) | La versión 1, en Python, y la herramienta que firma los instaladores |
 
-| Pieza | Archivo de Windows | Código que usa |
-|---|---|---|
-| Hook | `windows\claudito_hook.py` | `claudito-hook` |
-| Línea de estado | `windows\claudito_statusline.py` | `claudito-statusline` |
-| Datos de uso | dentro de la aplicación, en un hilo | `claudito-usage` |
-| Ventana del muñeco | `windows\qml\Buddy.qml` | `qml\buddy\Character.qml`, `hats.js`, `sprites.js`, `strings.js` |
-| Panel de uso | `windows\qml\UsagePanel.qml` | `qml\usage\MiniClaudito.qml`, `strings.js` |
-| Qué mostrar y avisos | `windows\activity.py` | — |
-| Límites del plan en la bandeja | `windows\limits.py` | `claudito-usage` |
-| Estaciones | `windows\seasons.py` | `Character.qml`, `sprites.js` |
-| Detección de pantalla completa y de juegos | `windows\fullscreen.py` | — |
-| Pronóstico del límite, ritmo semanal, el día de hoy | `windows\insights.py` (el mismo de Omarchy) | — |
-| Actualizaciones (solo la copia instalada) | `windows\updater.py` | — |
-| Gravedad | `windows\gravity.py` | — |
-| Ir a la ventana de una sesión, «No molestar» | `windows\focus.py` | — |
-| Sonidos | `windows\chimes.py` | — |
-| Atajo Win+Alt+C | `windows\hotkey.py` | — |
-| Colores del cuerpo | `windows\skins.py` | `Character.qml`, `MiniClaudito.qml` |
-| Aplicación y bandeja | `windows\claudito.pyw` | — |
-
-`windows\compat.py` apunta `$XDG_RUNTIME_DIR` y `$XDG_CACHE_HOME` de los
-scripts a `%LOCALAPPDATA%`, así que todo queda en `%LOCALAPPDATA%\claudito`
-(`state.json`, `statusline.json` y cachés). Además sustituye `fcntl` por
-bloqueos de `msvcrt`, reintenta `os.replace` mientras la aplicación lee el
-archivo, encuentra `claude.exe`/`claude.cmd` para `claude auth status` sin
-abrir una consola y entiende rutas `C:\` al nombrar proyectos.
-
-En Windows, Qt Quick dibuja con su renderizador por software: así la ventana
-transparente funciona con cualquier tarjeta gráfica, y un sprite de 60 × 50
-píxeles no cuesta nada. Con `CLAUDITO_GRAPHICS=d3d11` u `opengl` puedes probar
-el renderizado por hardware.
-
-Para abrirlo a mano: doble clic en `windows\claudito.pyw`, o
-`pyw windows\claudito.pyw`. Ábrelo con `py` para ver los errores de QML en la
-consola. Solo se ejecuta una copia a la vez.
+Todo queda en `%LOCALAPPDATA%\claudito` (`state.json`, `statusline.json` y
+cachés) y los ajustes en el registro, igual que en la versión 1. Las ventanas se
+dibujan por software, así que funcionan con cualquier tarjeta gráfica. Solo se
+ejecuta una copia a la vez.
 
 Ningún hook avisa cuando respondes a un permiso, pulsas Esc o cierras la
-terminal, así que `activity.py` también mira el estado que Claude Code guarda
-en `~/.claude\sessions`. Esa carpeta es interna de Claude Code: si cambia,
-Claudito vuelve a usar solo los hooks.
+terminal, así que Claudito también mira el estado que Claude Code guarda en
+`~/.claude\sessions`. Esa carpeta es interna de Claude Code: si cambia, Claudito
+vuelve a usar solo los hooks.
 
 Si el hook falla, lo deja escrito en `%LOCALAPPDATA%\claudito\hook.log`; la
 aplicación, en `claudito.log`, al lado.
 
-Pruebas: `py -m unittest discover -s windows/tests`. Para probar una copia sin
-tocar la tuya: `CLAUDITO_PROFILE=prueba` le da ajustes propios, y otro
-`LOCALAPPDATA` una carpeta de datos propia.
+Pruebas: `./c.sh test -p claudito-nucleo -p claudito`, en `rust`. Comparan el
+hook, los límites, el uso y lo demás con lo que respondía la versión 1. Para
+probar una copia sin tocar la tuya: `CLAUDITO_PROFILE` (ajustes propios),
+`CLAUDITO_DIR` (datos) y `CLAUDE_CONFIG_DIR` (la carpeta de Claude Code).
 
 El rótulo muestra nombres de archivo, patrones de búsqueda, dominios web y la
 descripción de los comandos de terminal, nunca el contenido de los archivos.
 
 ## Licencia
 
-[MIT](LICENSE). El instalador lleva además Python y Qt, con sus propias
-licencias: [THIRD-PARTY.txt](installer/licenses/THIRD-PARTY.txt). Se construye
-con `py installer\build.py`.
+[MIT](LICENSE). Las ventanas están hechas con [Slint](https://slint.dev), con su
+licencia gratuita (Royalty-free); el instalador lleva las licencias de todas las
+bibliotecas en `Licencias\Bibliotecas.txt`. Se construye con
+`py publicar\hacer_inno.py claudito`, en `rust`.
+
+[![Hecho con Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
 
 Claudito es un proyecto no oficial; Anthropic no lo hace ni lo respalda.

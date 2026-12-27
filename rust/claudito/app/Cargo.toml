@@ -1,0 +1,26 @@
+[package]
+name = "claudito"
+version = "2.0.0"
+edition.workspace = true
+publish.workspace = true
+license = "MIT"
+
+[[bin]]
+name = "Claudito"
+path = "src/main.rs"
+
+[features]
+# --muestra: Claudito y su panel con datos de mentira, en imágenes.
+muestra = ["marco/muestra", "dep:image"]
+
+[dependencies]
+claudito-nucleo.workspace = true
+comun.workspace = true
+image = { workspace = true, optional = true }
+marco.workspace = true
+serde_json.workspace = true
+slint = { workspace = true, features = ["unstable-winit-030"] }
+windows-sys = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
+[build-dependencies]
+slint-build.workspace = true

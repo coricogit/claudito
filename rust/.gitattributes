@@ -1,0 +1,2 @@
+# Un guion de sh con finales de línea de Windows no se ejecuta.
+*.sh text eol=lf

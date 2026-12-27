@@ -1,0 +1,15 @@
+[package]
+name = "marco"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+muestra = ["dep:image"]
+
+[dependencies]
+comun.workspace = true
+image = { workspace = true, optional = true }
+raw-window-handle = "0.6"
+slint.workspace = true
+windows-sys.workspace = true

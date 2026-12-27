@@ -60,35 +60,23 @@ Windows* to the new one and keeps your settings. Then:
 
 ### From the source code
 
-Needs [Python 3.9+](https://www.python.org/downloads/windows/) (tick **Add
-python.exe to PATH**).
+Since version 2.0 Claudito is written in Rust; the code is in [`rust`](rust).
+You need Rust (`stable-x86_64-pc-windows-gnullvm`), LLVM-MinGW (`winget install
+MartinStorsjo.LLVM-MinGW.UCRT`) and Git Bash:
 
-```powershell
-git clone https://github.com/coricogit/claudito.git $HOME\src\claudito
-py $HOME\src\claudito\windows\install.py
+```sh
+cd rust
+./c.sh build --release -p claudito -p claudito-ganchos
 ```
 
-Or double-click `windows\instalar.bat`, which does the same and keeps the
-output in `windows\install.log`.
+Put `Claudito.exe` and `claudito-cc.exe` (in
+`target/x86_64-pc-windows-gnullvm/release`) in a folder of their own and run
+`claudito-cc.exe --install --autostart on` there. It adds Claudito's hooks and
+status line to `%USERPROFILE%\.claude\settings.json` (your other settings and
+hooks are kept, an existing status line is left alone, and a backup goes to
+`settings.json.claudito-backup`). `claudito-cc.exe --uninstall` removes them.
 
-The installer:
-
-- installs PySide6 for that Python if it's missing
-- adds `windows\claudito_hook.py` as an async Claude Code hook and
-  `windows\claudito_statusline.py` as the status line to
-  `%USERPROFILE%\.claude\settings.json` (your other settings and hooks are
-  kept, an existing status line is left alone, and a backup goes to
-  `settings.json.claudito-backup`)
-- makes Claudito start when you log in (`--no-autostart` to skip)
-- starts it (`--no-start` to skip)
-
-New Claude Code sessions pick the hooks up on their own. In a terminal session
-that is already open, run `/hooks` once; in the desktop app, start a new
-session.
-
-Update with `git pull` and run `install.py` again (the hook paths are stored
-in `settings.json`, so keep the folder where it is or reinstall after moving
-it). Remove everything with `py windows\install.py --uninstall`.
+Version 1, in Python, is still in [`windows`](windows).
 
 ## Using it
 
@@ -182,7 +170,7 @@ if the week runs 10 points over an even pace (past 25 %).
 always, and whichever you answer first counts. Commands too long to show
 whole, commands with hidden characters and file edits are only answered in
 the terminal, and there is no "always allow". It adds one more Claude Code
-hook, `windows\claudito_answer.py` on `PermissionRequest`, which waits up to
+hook, `claudito-cc.exe claudito-answer` on `PermissionRequest`, which waits up to
 10 minutes for the button; if you answer in the terminal, or Claudito isn't
 running, it ends without deciding anything. It works in sessions started
 after you turn it on.
@@ -203,8 +191,6 @@ its screen.
 If the icon isn't visible, it's under the **^** arrow in the taskbar. Drag it
 onto the taskbar, or turn it on in *Settings > Personalization > Taskbar >
 Other system tray icons*.
-
-`windows\reiniciar.bat` closes Claudito and opens it again.
 
 ## Usage panel
 
@@ -251,66 +237,42 @@ repository, and conversations outside a project after the conversation.
 
 ## How it works
 
-Claude Code's hook, status line and usage data are Python scripts written for
-Linux, the same as in [Claudito for KDE Plasma](https://github.com/coricogit/claudito-plasma);
-Windows runs them through `windows\compat.py`. The pixel art comes from the
-Plasma widgets too, kept in `windows\qml\buddy` and `windows\qml\usage`:
+| Folder | What it is |
+|---|---|
+| [`rust/claudito/nucleo`](rust/claudito/nucleo) | What Claude Code is doing, plan limits, usage, seasons, gravity, permissions |
+| [`rust/claudito/ganchos`](rust/claudito/ganchos) | `claudito-cc.exe`: the hook, the status line and the permission answers Claude Code runs |
+| [`rust/claudito/app`](rust/claudito/app) | `Claudito.exe`: the buddy, the usage panel, the tray icon and the updates |
+| [`rust/comun`](rust/comun), [`rust/marco`](rust/marco) | Windows theme, tray, registry, signed updates and the panel's frame |
+| [`windows`](windows), [`installer`](installer) | Version 1, in Python, and the tool that signs the installers |
 
-| Piece | Windows file | Code it runs |
-|---|---|---|
-| Hook | `windows\claudito_hook.py` | `claudito-hook` |
-| Status line | `windows\claudito_statusline.py` | `claudito-statusline` |
-| Usage data | in-process, in a thread | `claudito-usage` |
-| Buddy window | `windows\qml\Buddy.qml` | `qml\buddy\Character.qml`, `hats.js`, `sprites.js`, `strings.js` |
-| Usage panel | `windows\qml\UsagePanel.qml` | `qml\usage\MiniClaudito.qml`, `strings.js` |
-| What to show, notifications | `windows\activity.py` | — |
-| Plan limits on the tray icon | `windows\limits.py` | `claudito-usage` |
-| Seasons | `windows\seasons.py` | `Character.qml`, `sprites.js` |
-| Full-screen and game detection | `windows\fullscreen.py` | — |
-| Limit forecast, week's pace, today's timeline | `windows\insights.py` (same as Omarchy's) | — |
-| Updates (installed copy only) | `windows\updater.py` | — |
-| Gravity | `windows\gravity.py` | — |
-| Going to a session's window, Do not disturb | `windows\focus.py` | — |
-| Sounds | `windows\chimes.py` | — |
-| Win+Alt+C shortcut | `windows\hotkey.py` | — |
-| Body colours | `windows\skins.py` | `Character.qml`, `MiniClaudito.qml` |
-| App and tray | `windows\claudito.pyw` | — |
-
-`windows\compat.py` points the scripts' `$XDG_RUNTIME_DIR` and
-`$XDG_CACHE_HOME` at `%LOCALAPPDATA%`, so everything lives in
-`%LOCALAPPDATA%\claudito` (`state.json`, `statusline.json` and caches). It
-also stands in for `fcntl` with `msvcrt` file locks, retries `os.replace`
-while the app is reading the file, finds `claude.exe`/`claude.cmd` for
-`claude auth status` without flashing a console, and understands `C:\` paths
-when naming projects.
-
-Qt Quick draws with its software renderer on Windows: it keeps the transparent
-window reliable on every graphics card, and a 60 × 50 pixel sprite costs
-nothing. Set `CLAUDITO_GRAPHICS=d3d11` or `opengl` to try hardware rendering.
-
-To run it by hand: double-click `windows\claudito.pyw`, or
-`pyw windows\claudito.pyw`. Run it with `py` instead to see QML errors in the
-console. Only one copy runs at a time.
+Everything is kept in `%LOCALAPPDATA%\claudito` (`state.json`,
+`statusline.json` and caches), and the settings in the registry, the same as in
+version 1. The windows are drawn by software, so they work with every graphics
+card. Only one copy runs at a time.
 
 No hook fires when you answer a permission prompt, press Esc or close the
-terminal, so `activity.py` also looks at the status Claude Code keeps in
+terminal, so Claudito also looks at the status Claude Code keeps in
 `~/.claude\sessions`. That folder is internal to Claude Code: if it changes,
 Claudito goes back to relying on the hooks alone.
 
-If the hook fails it says so in `%LOCALAPPDATA%\claudito\hook.log`; the app,
-in `claudito.log` next to it.
+If the hook fails it says so in `%LOCALAPPDATA%\claudito\hook.log`; the app, in
+`claudito.log` next to it.
 
-Tests: `py -m unittest discover -s windows/tests`. To try a copy without
-touching yours: `CLAUDITO_PROFILE=test` gives it settings of its own, and
-another `LOCALAPPDATA` a data folder of its own.
+Tests: `./c.sh test -p claudito-nucleo -p claudito`, in `rust`. They compare the
+hook, the limits, the usage and the rest with what version 1 answered. To try a
+copy without touching yours, set `CLAUDITO_PROFILE` (settings of its own),
+`CLAUDITO_DIR` (data) and `CLAUDE_CONFIG_DIR` (Claude Code's folder).
 
 The caption shows file names, search patterns, web domains and the
 descriptions of terminal commands, never file contents.
 
 ## License
 
-[MIT](LICENSE). The installer also carries Python and Qt, under their own
-licenses: [THIRD-PARTY.txt](installer/licenses/THIRD-PARTY.txt). Build it with
-`py installer\build.py`.
+[MIT](LICENSE). The windows are made with [Slint](https://slint.dev), under its
+Royalty-free license; the installer carries the licenses of every library in
+`Licencias\Bibliotecas.txt`. Build it with `py publicar\hacer_inno.py claudito`,
+in `rust`.
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
 
 Claudito is an unofficial project, not made or endorsed by Anthropic.
